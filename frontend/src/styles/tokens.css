@@ -1,0 +1,102 @@
+:root {
+  color-scheme: light dark;
+  --density: comfortable;
+
+  /* Reflect <meta name="color-scheme"> override in CSS */
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Fonts */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  /* Core Brand & Accents */
+  --color-purple: light-dark(#6c4ef6, #9177ff);
+  --color-purple-hover: light-dark(#5b3ce6, #a493ff);
+  --color-purple-muted: light-dark(rgba(108, 78, 246, 0.12), rgba(145, 119, 255, 0.14));
+  --color-purple-border: light-dark(rgba(108, 78, 246, 0.35), rgba(145, 119, 255, 0.38));
+
+  --color-cyan: light-dark(#0284c7, #77c8ff);
+  --color-cyan-muted: light-dark(rgba(2, 132, 199, 0.12), rgba(119, 200, 255, 0.12));
+
+  --color-green: light-dark(#059669, #45d6ad);
+  --color-green-muted: light-dark(rgba(5, 150, 105, 0.12), rgba(69, 214, 173, 0.12));
+  --color-green-border: light-dark(rgba(5, 150, 105, 0.3), rgba(69, 214, 173, 0.28));
+
+  --color-warning: light-dark(#d97706, #f5b86b);
+  --color-warning-muted: light-dark(rgba(217, 119, 6, 0.12), rgba(245, 184, 107, 0.14));
+
+  --color-error: light-dark(#dc2626, #ff7777);
+  --color-error-muted: light-dark(rgba(220, 38, 38, 0.1), rgba(255, 119, 119, 0.12));
+  --color-error-border: light-dark(rgba(220, 38, 38, 0.28), rgba(255, 119, 119, 0.28));
+
+  /* Surfaces */
+  --bg-main: light-dark(#f4f6fb, #0b1020);
+  --bg-sidebar: light-dark(#ffffff, #151a2b);
+  --bg-card: light-dark(#ffffff, #171c2e);
+  --bg-card-secondary: light-dark(#f8fafc, #101627);
+  --bg-card-hover: light-dark(#f1f5f9, #1c2238);
+  --bg-input: light-dark(#f8fafc, #0d1221);
+  --bg-elevated: light-dark(#ffffff, #1a2035);
+
+  /* Text */
+  --text-primary: light-dark(#0f172a, #f4f5ff);
+  --text-secondary: light-dark(#475569, #a4a9bd);
+  --text-muted: light-dark(#64748b, #737b94);
+  --text-on-purple: #ffffff;
+
+  /* Borders & Dividers */
+  --border-subtle: light-dark(rgba(15, 23, 42, 0.09), rgba(255, 255, 255, 0.08));
+  --border-strong: light-dark(rgba(15, 23, 42, 0.16), rgba(255, 255, 255, 0.15));
+
+  /* Shadows */
+  --shadow-card: light-dark(
+    0 4px 16px rgba(15, 23, 42, 0.05),
+    0 8px 28px rgba(0, 0, 0, 0.28)
+  );
+  --shadow-purple-glow: 0 0 24px rgba(145, 119, 255, 0.22);
+
+  /* Scrollbars */
+  --scrollbar-thumb: light-dark(#cbd5e1, #2b334e);
+  --scrollbar-track: light-dark(#f1f5f9, #0e1324);
+
+  /* Density reactive spacing */
+  --card-pad: 1.25rem;
+  --section-gap: 1.25rem;
+  --row-pad: 0.75rem;
+  --transcript-leading: 1.6;
+
+  accent-color: var(--color-purple);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+:root[data-density='compact'] {
+  --density: compact;
+  --card-pad: 0.9rem;
+  --section-gap: 0.85rem;
+  --row-pad: 0.5rem;
+  --transcript-leading: 1.4;
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
