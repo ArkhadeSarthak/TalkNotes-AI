@@ -121,6 +121,9 @@ export function ForgotPasswordPage() {
   const [viewMode, setViewMode] = useState('form') // 'form' | 'sent'
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [resetToken, setResetToken] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [resetDone, setResetDone] = useState(false)
   const [touched, setTouched] = useState(false)
 
   const emailError =
@@ -141,12 +144,31 @@ export function ForgotPasswordPage() {
       await authService.requestPasswordReset(email)
       setViewMode('sent')
       addToast({
-        title: 'Encrypted reset link dispatched',
-        description: `Check ${email} — valid for 15 minutes.`,
+        title: 'Reset request submitted',
+        description: `If an account exists for ${email}, a reset token was logged for local dev.`,
         tone: 'success',
       })
     } catch (err) {
       setError(err.message || 'Unable to dispatch reset link.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCompleteReset = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (!resetToken.trim() || newPassword.length < 8) {
+      setError('Enter the reset token and a new password (min 8 chars).')
+      return
+    }
+    setLoading(true)
+    try {
+      await authService.resetPassword(resetToken.trim(), newPassword)
+      setResetDone(true)
+      addToast({ title: 'Password updated', description: 'You can now sign in with your new password.', tone: 'success' })
+    } catch (err) {
+      setError(err.message || 'Invalid or expired reset token.')
     } finally {
       setLoading(false)
     }
@@ -177,16 +199,15 @@ export function ForgotPasswordPage() {
     },
     {
       num: '2. Verify Link',
-      icon: Link2,
-      state: viewMode === 'sent' ? 'active' : 'upcoming',
+      icon: resetDone ? Check : Link2,
+      state: resetDone ? 'done' : viewMode === 'sent' ? 'active' : 'upcoming',
     },
     {
       num: '3. New Password',
-      icon: Lock,
-      state: 'upcoming',
+      icon: resetDone ? Check : Lock,
+      state: resetDone ? 'done' : viewMode === 'sent' ? 'active' : 'upcoming',
     },
   ]
-
   return (
     <div className="fp-page">
       {/* Left Visual & Security Guarantees Column (Full-bleed 50%) */}
@@ -450,6 +471,41 @@ export function ForgotPasswordPage() {
                           <span className="text-[var(--color-warning)]">Pending revocation upon reset</span>
                         </div>
                       </div>
+
+                      {error && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] px-3.5 py-2.5 text-left text-xs text-[var(--color-error)]"
+                        >
+                          {error}
+                        </div>
+                      )}
+
+                      {resetDone ? (
+                        <div className="rounded-xl border border-[var(--color-green-border)] bg-[var(--color-green-muted)] p-3.5 text-xs text-[var(--color-green)]">
+                          Password reset complete. You may return to sign in now.
+                        </div>
+                      ) : (
+                        <form onSubmit={handleCompleteReset} className="space-y-2.5 text-left">
+                          <input
+                            type="text"
+                            value={resetToken}
+                            onChange={(e) => setResetToken(e.target.value)}
+                            placeholder="Paste reset token"
+                            className="tn-input text-xs"
+                          />
+                          <input
+                            type="password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="New password (min 8 characters)"
+                            className="tn-input text-xs"
+                          />
+                          <button type="submit" disabled={loading} className="tn-btn-primary w-full text-xs">
+                            {loading ? 'Updating Password...' : 'Confirm Password Reset'}
+                          </button>
+                        </form>
+                      )}
 
                       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                         <button type="button" onClick={handleResend} disabled={loading} className="tn-btn-secondary text-xs">

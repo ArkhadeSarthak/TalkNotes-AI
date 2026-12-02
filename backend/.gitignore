@@ -1,0 +1,16 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+storage/audio/*
+!storage/audio/.gitkeep
+storage/exports/*
+!storage/exports/.gitkeep
+chroma_data/*
+!chroma_data/.gitkeep
+*.db
+*.sqlite3
+

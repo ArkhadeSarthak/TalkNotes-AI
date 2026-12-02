@@ -1,86 +1,119 @@
-import apiClient, { USE_MOCK_API } from './apiClient'
-import { DEFAULT_USER } from './mockData'
+import apiClient, {
+  REFRESH_STORAGE_KEY,
+  TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+  clearStoredAuth,
+  getStoredToken,
+} from './apiClient'
 
-const USER_STORAGE_KEY = 'talknotes_user'
-const TOKEN_STORAGE_KEY = 'talknotes_access_token'
-
-export const authService = {
-  async login({ email, password, rememberMe = true }) {
-    if (!USE_MOCK_API) {
-      const { data } = await apiClient.post('/api/auth/login', { email, password, remember_me: rememberMe })
-      return data
-    }
-    await new Promise((r) => setTimeout(r, 450))
-    const user = {
-      ...DEFAULT_USER,
-      email: email || DEFAULT_USER.email,
-      name: email === DEFAULT_USER.email ? DEFAULT_USER.name : email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-    }
-    const token = 'demo-session-token-talknotes'
-    if (rememberMe) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token)
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
-    } else {
-      sessionStorage.setItem(TOKEN_STORAGE_KEY, token)
-      sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
-    }
-    return { user, access_token: token }
-  },
-
-  async loginWithSSO(provider) {
-    if (!USE_MOCK_API) {
-      const { data } = await apiClient.post(`/api/auth/sso/${provider}`)
-      return data
-    }
-    await new Promise((r) => setTimeout(r, 450))
-    const token = `demo-sso-${provider}-token`
-    localStorage.setItem(TOKEN_STORAGE_KEY, token)
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(DEFAULT_USER))
-    return { user: DEFAULT_USER, access_token: token }
-  },
-
-  async register({ fullName, email, password }) {
-    if (!USE_MOCK_API) {
-      const { data } = await apiClient.post('/api/auth/register', { full_name: fullName, email, password })
-      return data
-    }
-    await new Promise((r) => setTimeout(r, 550))
-    const initials = fullName
+export function normalizeUser(apiUser) {
+  if (!apiUser) return null
+  const name = apiUser.full_name || apiUser.name || 'User'
+  const initials =
+    name
       .split(' ')
       .filter(Boolean)
       .slice(0, 2)
       .map((p) => p[0].toUpperCase())
       .join('') || 'TN'
-    const user = {
-      ...DEFAULT_USER,
-      name: fullName,
-      email,
-      avatarInitials: initials,
+  const role = apiUser.job_role || apiUser.role || 'Product Lead'
+  return {
+    id: apiUser.id,
+    name,
+    email: apiUser.email,
+    role,
+    shortRole: role.split('&')[0].trim(),
+    tier: apiUser.tier || 'Pro Tier',
+    avatarInitials: initials,
+    avatarUrl: apiUser.avatar_url || apiUser.preferences?.avatarUrl || null,
+    preferences: apiUser.preferences || {},
+    storageUsedHrs: 0,
+    storageLimitHrs: 100,
+  }
+}
+
+function storeSession({ user, access_token, refresh_token }, rememberMe = true) {
+  const storage = rememberMe ? localStorage : sessionStorage
+  const other = rememberMe ? sessionStorage : localStorage
+  try {
+    for (const k of [TOKEN_STORAGE_KEY, REFRESH_STORAGE_KEY, USER_STORAGE_KEY]) {
+      other.removeItem(k)
     }
-    const token = 'demo-register-token-talknotes'
-    localStorage.setItem(TOKEN_STORAGE_KEY, token)
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
-    return { user, access_token: token }
+    storage.setItem(TOKEN_STORAGE_KEY, access_token)
+    if (refresh_token) storage.setItem(REFRESH_STORAGE_KEY, refresh_token)
+    storage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export const authService = {
+  async login({ email, password, rememberMe = true }) {
+    const { data } = await apiClient.post('/auth/login', {
+      email,
+      password,
+      remember_me: rememberMe,
+    })
+    const user = normalizeUser(data.user)
+    storeSession(
+      { user, access_token: data.access_token, refresh_token: data.refresh_token },
+      rememberMe
+    )
+    return { user, access_token: data.access_token }
+  },
+
+  async register({ fullName, email, password, jobRole = 'Product Lead' }) {
+    const { data } = await apiClient.post('/auth/register', {
+      full_name: fullName,
+      email,
+      password,
+      job_role: jobRole,
+    })
+    const user = normalizeUser(data.user)
+    storeSession(
+      { user, access_token: data.access_token, refresh_token: data.refresh_token },
+      true
+    )
+    return { user, access_token: data.access_token }
+  },
+
+  async fetchMe() {
+    const { data } = await apiClient.get('/auth/me')
+    const user = normalizeUser(data)
+    this.persistUser(user)
+    return user
+  },
+
+  async fetchStats() {
+    const { data } = await apiClient.get('/users/me/stats')
+    return data
   },
 
   async requestPasswordReset(email) {
-    if (!USE_MOCK_API) {
-      const { data } = await apiClient.post('/api/auth/forgot-password', { email })
-      return data
-    }
-    await new Promise((r) => setTimeout(r, 450))
-    return {
-      ok: true,
-      email,
-      expiresInMinutes: 15,
-      message: `Encrypted reset dispatch prepared for ${email}. Valid for 15 minutes.`,
-    }
+    const { data } = await apiClient.post('/auth/forgot-password', { email })
+    return data
+  },
+
+  async resetPassword(token, newPassword) {
+    const { data } = await apiClient.post('/auth/reset-password', {
+      token,
+      new_password: newPassword,
+    })
+    return data
+  },
+
+  async changePassword(currentPassword, newPassword) {
+    const { data } = await apiClient.put('/auth/change-password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    })
+    return data
   },
 
   getStoredSession() {
     try {
       const rawUser = localStorage.getItem(USER_STORAGE_KEY) || sessionStorage.getItem(USER_STORAGE_KEY)
-      const token = localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY)
+      const token = getStoredToken(TOKEN_STORAGE_KEY)
       if (!rawUser || !token) return null
       return { user: JSON.parse(rawUser), token }
     } catch {
@@ -90,25 +123,23 @@ export const authService = {
 
   persistUser(user) {
     try {
-      if (localStorage.getItem(TOKEN_STORAGE_KEY)) {
-        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
-      } else {
-        sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
-      }
+      const storage = localStorage.getItem(TOKEN_STORAGE_KEY) ? localStorage : sessionStorage
+      storage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
     } catch {
       // Ignore storage errors
     }
   },
 
-  logout() {
+  async logout() {
+    const refreshToken = getStoredToken(REFRESH_STORAGE_KEY)
     try {
-      localStorage.removeItem(TOKEN_STORAGE_KEY)
-      localStorage.removeItem(USER_STORAGE_KEY)
-      sessionStorage.removeItem(TOKEN_STORAGE_KEY)
-      sessionStorage.removeItem(USER_STORAGE_KEY)
+      if (getStoredToken(TOKEN_STORAGE_KEY)) {
+        await apiClient.post('/auth/logout', { refresh_token: refreshToken })
+      }
     } catch {
-      // Ignore storage errors
+      // Best-effort server revocation
+    } finally {
+      clearStoredAuth()
     }
   },
 }
-

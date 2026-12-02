@@ -1,19 +1,82 @@
-import { useState } from 'react'
-import { DASHBOARD_PENDING_ACTIONS, INITIAL_MEETINGS } from '../services/mockData'
+import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '../hooks/useAppState'
+import { authService } from '../services/authService'
+import { meetingsService } from '../services/meetingsService'
 import { MeetingsContext } from './contextRegistry'
 
 export function MeetingsProvider({ children }) {
-  const [meetings, setMeetings] = useState(INITIAL_MEETINGS)
-  const [pendingActions, setPendingActions] = useState(DASHBOARD_PENDING_ACTIONS)
-  const [selectedMeetingId, setSelectedMeetingId] = useState(INITIAL_MEETINGS[0].id)
+  const { isAuthenticated } = useAuth()
+  const [meetings, setMeetings] = useState([])
+  const [pendingActions, setPendingActions] = useState([])
+  const [stats, setStats] = useState(null)
+  const [selectedMeetingId, setSelectedMeetingId] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(null)
 
-  const togglePendingAction = (actionId) => {
+  const refreshMeetings = useCallback(async () => {
+    if (!isAuthenticated) {
+      setMeetings([])
+      setPendingActions([])
+      setStats(null)
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      const [meetingsRes, actionsRes, statsRes] = await Promise.allSettled([
+        meetingsService.listMeetings({ page: 1, page_size: 50 }),
+        meetingsService.listPendingActions(),
+        authService.fetchStats(),
+      ])
+
+      if (meetingsRes.status === 'fulfilled') {
+        setMeetings(meetingsRes.value.items)
+        if (meetingsRes.value.items.length > 0) {
+          setSelectedMeetingId((prev) => prev || meetingsRes.value.items[0].id)
+        }
+      } else {
+        setError(meetingsRes.reason?.message || 'Failed to load meetings from backend.')
+      }
+
+      if (actionsRes.status === 'fulfilled') {
+        setPendingActions(actionsRes.value)
+      }
+      if (statsRes.status === 'fulfilled') {
+        setStats(statsRes.value)
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [isAuthenticated])
+
+  useEffect(() => {
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) refreshMeetings()
+    })
+    return () => {
+      active = false
+    }
+  }, [refreshMeetings])
+
+  const togglePendingAction = async (actionId) => {
+    const target = pendingActions.find((a) => a.id === actionId)
+    if (!target) return
+    const nextCompleted = !target.completed
     setPendingActions((prev) =>
-      prev.map((item) => (item.id === actionId ? { ...item, completed: !item.completed } : item))
+      prev.map((item) => (item.id === actionId ? { ...item, completed: nextCompleted } : item))
     )
+    try {
+      await meetingsService.updateActionItem(actionId, { completed: nextCompleted })
+    } catch {
+      setPendingActions((prev) =>
+        prev.map((item) => (item.id === actionId ? { ...item, completed: !nextCompleted } : item))
+      )
+    }
   }
 
-  const toggleMeetingActionItem = (meetingId, actionId) => {
+  const updateMeetingActionItem = async (meetingId, actionId, patch) => {
+    const updated = await meetingsService.updateActionItem(actionId, patch)
     setMeetings((prev) =>
       prev.map((m) =>
         m.id !== meetingId
@@ -21,69 +84,29 @@ export function MeetingsProvider({ children }) {
           : {
               ...m,
               actionItems: m.actionItems.map((a) =>
-                a.id === actionId ? { ...a, completed: !a.completed } : a
+                a.id === actionId
+                  ? {
+                      ...a,
+                      title: updated.task,
+                      assignee: updated.owner,
+                      dueDate: updated.due_date,
+                      priority: updated.priority,
+                      completed: updated.completed,
+                    }
+                  : a
               ),
             }
       )
     )
   }
 
-  const updateMeetingActionItem = (meetingId, actionId, patch) => {
-    setMeetings((prev) =>
-      prev.map((m) =>
-        m.id !== meetingId
-          ? m
-          : {
-              ...m,
-              actionItems: m.actionItems.map((a) => (a.id === actionId ? { ...a, ...patch } : a)),
-            }
-      )
-    )
+  const deleteMeeting = async (meetingId) => {
+    await meetingsService.deleteMeeting(meetingId)
+    setMeetings((prev) => prev.filter((m) => m.id !== meetingId))
+    await refreshMeetings()
   }
 
-  const deleteMeetingActionItem = (meetingId, actionId) => {
-    setMeetings((prev) =>
-      prev.map((m) =>
-        m.id !== meetingId
-          ? m
-          : {
-              ...m,
-              actionItems: m.actionItems.filter((a) => a.id !== actionId),
-            }
-      )
-    )
-  }
-
-  const addMeetingActionItem = (meetingId, item) => {
-    setMeetings((prev) =>
-      prev.map((m) =>
-        m.id !== meetingId
-          ? m
-          : {
-              ...m,
-              actionItems: [
-                {
-                  id: `act-${Date.now()}`,
-                  meetingId,
-                  completed: false,
-                  priority: 'MEDIUM',
-                  dueDate: 'Nov 05',
-                  tag: 'Follow-up',
-                  ...item,
-                },
-                ...m.actionItems,
-              ],
-            }
-      )
-    )
-  }
-
-  const addUploadedMeeting = (newMeeting) => {
-    setMeetings((prev) => [newMeeting, ...prev])
-    setSelectedMeetingId(newMeeting.id)
-  }
-
-  const activeMeeting = meetings.find((m) => m.id === selectedMeetingId) || meetings[0]
+  const activeMeeting = meetings.find((m) => m.id === selectedMeetingId) || meetings[0] || null
 
   return (
     <MeetingsContext.Provider
@@ -93,12 +116,13 @@ export function MeetingsProvider({ children }) {
         selectedMeetingId,
         setSelectedMeetingId,
         pendingActions,
+        stats,
+        loading,
+        error,
+        refreshMeetings,
         togglePendingAction,
-        toggleMeetingActionItem,
         updateMeetingActionItem,
-        deleteMeetingActionItem,
-        addMeetingActionItem,
-        addUploadedMeeting,
+        deleteMeeting,
       }}
     >
       {children}

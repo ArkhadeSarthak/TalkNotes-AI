@@ -157,6 +157,7 @@ export function TopNavbar({ onOpenMobileMenu }) {
           <SpeakerAvatar
             initials={user?.avatarInitials || 'AM'}
             name={user?.name || 'Alex Morgan'}
+            src={user?.avatarUrl}
             color="#9177FF"
             size="sm"
           />

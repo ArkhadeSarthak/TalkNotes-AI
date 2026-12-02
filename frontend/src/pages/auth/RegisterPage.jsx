@@ -70,7 +70,7 @@ function evaluatePassword(pw) {
 
 export function RegisterPage() {
   const navigate = useNavigate()
-  const { register, loginWithSSO, loading } = useAuth()
+  const { register, loading } = useAuth()
   const { addToast } = useToast()
 
   const [fullName, setFullName] = useState('')
@@ -459,10 +459,13 @@ export function RegisterPage() {
           {/* Google SSO Button */}
           <motion.button
             type="button"
-            onClick={async () => {
-              await loginWithSSO('google')
-              navigate('/')
-            }}
+            onClick={() =>
+              addToast({
+                title: 'Google Workspace SSO not configured',
+                description: 'Create an account with your work email above.',
+                tone: 'info',
+              })
+            }
             disabled={loading}
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.985 }}

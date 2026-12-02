@@ -1,92 +1,132 @@
 [
-    {
-        "id": 1,
-        "scope": "single",
-        "question": "What total budget did the client approve?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 2,
-        "scope": "single",
-        "question": "Who is responsible for sending the revised proposal?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 3,
-        "scope": "single",
-        "question": "When is the deadline for the revised proposal?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 4,
-        "scope": "single",
-        "question": "Which social media platform was prioritized for Q3 ads?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 5,
-        "scope": "single",
-        "question": "What target ROI or conversion metric was mentioned?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 6,
-        "scope": "single",
-        "question": "When is the next follow-up call scheduled?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 7,
-        "scope": "single",
-        "question": "What issue did the design team raise about the landing page?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 8,
-        "scope": "global",
-        "question": "Across all meetings, which client has the highest approved budget?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 9,
-        "scope": "global",
-        "question": "What tasks are assigned to Priya across all recordings?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 10,
-        "scope": "global",
-        "question": "Which meetings mentioned delays in asset delivery?",
-        "expected_type": "cited_answer"
-    },
-    {
-        "id": 11,
-        "scope": "single",
-        "question": "Did the client mention any competitor names?",
-        "expected_type": "not_discussed"
-    },
-    {
-        "id": 12,
-        "scope": "single",
-        "question": "What is the client's personal phone number?",
-        "expected_type": "not_discussed"
-    },
-    {
-        "id": 13,
-        "scope": "single",
-        "question": "Did anyone discuss employee salaries or bonuses?",
-        "expected_type": "not_discussed"
-    },
-    {
-        "id": 14,
-        "scope": "single",
-        "question": "Which cloud hosting provider was chosen for the database?",
-        "expected_type": "not_discussed"
-    },
-    {
-        "id": 15,
-        "scope": "global",
-        "question": "Was cryptocurrency payment discussed in any meeting?",
-        "expected_type": "not_discussed"
-    }
+  {
+    "id": "q01",
+    "category": "budget",
+    "question": "What budget did the client mention for marketing?",
+    "expected_grounded": true,
+    "expected_answer_contains": "50,000",
+    "expected_segment_codes": ["seg_002"],
+    "expected_start_time": 125.5
+  },
+  {
+    "id": "q02",
+    "category": "speaker",
+    "question": "Who mentioned the total marketing budget?",
+    "expected_grounded": true,
+    "expected_answer_contains": "Priya",
+    "expected_segment_codes": ["seg_002"],
+    "expected_start_time": 125.5
+  },
+  {
+    "id": "q03",
+    "category": "deadline",
+    "question": "When is the revised proposal due?",
+    "expected_grounded": true,
+    "expected_answer_contains": "Friday",
+    "expected_segment_codes": ["seg_003"],
+    "expected_start_time": 140.0
+  },
+  {
+    "id": "q04",
+    "category": "action_item",
+    "question": "Who is responsible for sending the revised proposal?",
+    "expected_grounded": true,
+    "expected_answer_contains": "Priya",
+    "expected_segment_codes": ["seg_003"],
+    "expected_start_time": 140.0
+  },
+  {
+    "id": "q05",
+    "category": "decision",
+    "question": "What did the team decide about the Whisper v3 staging rollout?",
+    "expected_grounded": true,
+    "expected_answer_contains": "November 15",
+    "expected_segment_codes": ["seg_004"],
+    "expected_start_time": 210.0
+  },
+  {
+    "id": "q06",
+    "category": "multi_segment",
+    "question": "Summarize the budget and the beta launch date discussed.",
+    "expected_grounded": true,
+    "expected_answer_contains": "November 15",
+    "expected_segment_codes": ["seg_002", "seg_004"],
+    "expected_start_time": 125.5
+  },
+  {
+    "id": "q07",
+    "category": "speaker",
+    "question": "What security standard did Sarah require?",
+    "expected_grounded": true,
+    "expected_answer_contains": "SOC2",
+    "expected_segment_codes": ["seg_005"],
+    "expected_start_time": 280.0
+  },
+  {
+    "id": "q08",
+    "category": "action_item",
+    "question": "Who will prepare the SOC2 audit logs?",
+    "expected_grounded": true,
+    "expected_answer_contains": "David",
+    "expected_segment_codes": ["seg_006"],
+    "expected_start_time": 315.0
+  },
+  {
+    "id": "q09",
+    "category": "direct",
+    "question": "What transcription latency did Marcus report?",
+    "expected_grounded": true,
+    "expected_answer_contains": "240ms",
+    "expected_segment_codes": ["seg_001"],
+    "expected_start_time": 42.0
+  },
+  {
+    "id": "q10",
+    "category": "decision",
+    "question": "Was zero-retention audio storage approved?",
+    "expected_grounded": true,
+    "expected_answer_contains": "zero-retention",
+    "expected_segment_codes": ["seg_005"],
+    "expected_start_time": 280.0
+  },
+  {
+    "id": "q11",
+    "category": "unanswerable",
+    "question": "What was the agreed deadline for the Android mobile app launch?",
+    "expected_grounded": false,
+    "expected_answer_contains": "This was not discussed in the recording.",
+    "expected_segment_codes": []
+  },
+  {
+    "id": "q12",
+    "category": "unanswerable",
+    "question": "How much did the team spend on office catering?",
+    "expected_grounded": false,
+    "expected_answer_contains": "This was not discussed in the recording.",
+    "expected_segment_codes": []
+  },
+  {
+    "id": "q13",
+    "category": "unanswerable",
+    "question": "Who was hired as the new Chief Revenue Officer?",
+    "expected_grounded": false,
+    "expected_answer_contains": "This was not discussed in the recording.",
+    "expected_segment_codes": []
+  },
+  {
+    "id": "q14",
+    "category": "unanswerable",
+    "question": "What is the Wi-Fi password for the conference room?",
+    "expected_grounded": false,
+    "expected_answer_contains": "This was not discussed in the recording.",
+    "expected_segment_codes": []
+  },
+  {
+    "id": "q15",
+    "category": "unanswerable",
+    "question": "Which European city was chosen for the annual offsite?",
+    "expected_grounded": false,
+    "expected_answer_contains": "This was not discussed in the recording.",
+    "expected_segment_codes": []
+  }
 ]

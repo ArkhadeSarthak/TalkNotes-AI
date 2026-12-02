@@ -1,26 +1,62 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, Sparkles, Upload } from 'lucide-react'
+import { Search, Sparkles, Trash2, Upload } from 'lucide-react'
 import { GlassCard } from '../../components/common/GlassCard'
 import { MeetingCard } from '../../components/meetings/MeetingCard'
-import { useMeetings } from '../../hooks/useAppState'
+import { useMeetings, useToast } from '../../hooks/useAppState'
+import { meetingsService } from '../../services/meetingsService'
 
 export function MeetingsListPage() {
-  const { meetings } = useMeetings()
+  const { refreshMeetings } = useMeetings()
+  const { addToast } = useToast()
   const [query, setQuery] = useState('')
-  const [selectedTag, setSelectedTag] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [page, setPage] = useState(1)
+  const [items, setItems] = useState([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  const allTags = ['all', ...Array.from(new Set(meetings.flatMap((m) => m.tags || [])))]
+  const loadList = async (p = page, q = query, st = statusFilter) => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await meetingsService.listMeetings({
+        page: p,
+        page_size: 10,
+        search: q || undefined,
+        status: st === 'all' ? undefined : st,
+      })
+      setItems(res.items)
+      setTotal(res.total)
+    } catch (err) {
+      setError(err.message || 'Unable to load meetings.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
-  const filtered = meetings.filter((m) => {
-    const matchesTag = selectedTag === 'all' || (m.tags || []).includes(selectedTag)
-    const q = query.trim().toLowerCase()
-    const matchesQuery =
-      !q ||
-      m.title.toLowerCase().includes(q) ||
-      m.executiveSummary.toLowerCase().includes(q)
-    return matchesTag && matchesQuery
-  })
+  useEffect(() => {
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) loadList(page, query, statusFilter)
+    })
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, statusFilter])
+
+  const handleDelete = async (id, title) => {
+    try {
+      await meetingsService.deleteMeeting(id)
+      addToast({ title: 'Meeting deleted', description: `${title} removed.`, tone: 'info' })
+      await refreshMeetings()
+      await loadList(page, query, statusFilter)
+    } catch (err) {
+      addToast({ title: 'Delete failed', description: err.message, tone: 'error' })
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -28,7 +64,7 @@ export function MeetingsListPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">All Meetings</h1>
           <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)]">
-            Browse diarized recordings, executive syntheses, verified decisions, and assigned tasks.
+            {total} meetings stored in PostgreSQL with full transcript &amp; vector lifecycle management.
           </p>
         </div>
 
@@ -44,49 +80,110 @@ export function MeetingsListPage() {
         </div>
       </div>
 
-      {/* Filter Bar */}
       <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter meetings by title or summary..."
-            aria-label="Filter meetings"
-            className="tn-input pl-9"
-          />
-        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            setPage(1)
+            loadList(1, query, statusFilter)
+          }}
+          className="relative flex-1 min-w-[220px] flex gap-2"
+        >
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search meetings by title..."
+              aria-label="Search meetings"
+              className="tn-input pl-9"
+            />
+          </div>
+          <button type="submit" className="tn-btn-secondary text-xs">
+            Search
+          </button>
+        </form>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {allTags.slice(0, 8).map((tag) => (
+          {['all', 'completed', 'processing', 'queued', 'failed'].map((st) => (
             <button
-              key={tag}
+              key={st}
               type="button"
-              onClick={() => setSelectedTag(tag)}
-              className={`rounded-lg border px-2.5 py-1 text-xs transition-colors ${
-                selectedTag === tag
+              onClick={() => {
+                setPage(1)
+                setStatusFilter(st)
+              }}
+              className={`rounded-lg border px-2.5 py-1 text-xs capitalize transition-colors ${
+                statusFilter === st
                   ? 'border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] text-[var(--text-primary)] font-medium'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)]'
               }`}
             >
-              {tag === 'all' ? 'All Tags' : tag}
+              {st}
             </button>
           ))}
         </div>
       </GlassCard>
 
-      {/* Meetings List */}
-      {filtered.length === 0 ? (
-        <GlassCard className="p-10 text-center space-y-2">
-          <p className="text-sm font-semibold text-[var(--text-primary)]">No meetings match your filters</p>
-          <p className="text-xs text-[var(--text-muted)]">Try clearing your tag filter or search query.</p>
+      {error && (
+        <div role="alert" className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] p-3 text-xs text-[var(--color-error)]">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <GlassCard className="p-10 text-center text-xs text-[var(--text-muted)]">
+          Loading meetings...
+        </GlassCard>
+      ) : items.length === 0 ? (
+        <GlassCard className="p-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">No meetings found</p>
+          <p className="text-xs text-[var(--text-muted)]">
+            Upload a recording or adjust your status/search filters.
+          </p>
         </GlassCard>
       ) : (
         <div className="space-y-4">
-          {filtered.map((m, idx) => (
-            <MeetingCard key={m.id} meeting={m} expanded={idx === 0} />
+          {items.map((m, idx) => (
+            <div key={m.id} className="relative group">
+              <MeetingCard meeting={m} expanded={idx === 0} />
+              <button
+                type="button"
+                onClick={() => handleDelete(m.id, m.title)}
+                title="Delete meeting"
+                aria-label={`Delete ${m.title}`}
+                className="mt-2 inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--color-error)]"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Delete Meeting</span>
+              </button>
+            </div>
           ))}
+        </div>
+      )}
+
+      {total > 10 && (
+        <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="tn-btn-secondary text-xs"
+          >
+            Previous
+          </button>
+          <span>
+            Page {page} of {Math.ceil(total / 10)}
+          </span>
+          <button
+            type="button"
+            disabled={page >= Math.ceil(total / 10)}
+            onClick={() => setPage((p) => p + 1)}
+            className="tn-btn-secondary text-xs"
+          >
+            Next
+          </button>
         </div>
       )}
     </div>

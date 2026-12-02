@@ -1,0 +1,9 @@
+# Optional / Local AI & Vector Engine Dependencies
+# Install inside backend/.venv when running local AI inference outside mocks:
+#   pip install -r requirements-ai.txt
+chromadb>=0.5.20
+faster-whisper>=1.1.0
+sentence-transformers>=3.3.0
+pyannote.audio>=3.3.0
+piper-tts>=1.2.0
+
