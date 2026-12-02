@@ -1,6 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { authService } from '../services/authService'
-import { DEFAULT_USER } from '../services/mockData'
 import { AuthContext } from './contextRegistry'
 
 export function AuthProvider({ children }) {
@@ -10,21 +9,31 @@ export function AuthProvider({ children }) {
   const user = session?.user || null
   const isAuthenticated = Boolean(session?.token)
 
+  useEffect(() => {
+    if (!session?.token) return
+    let active = true
+    authService
+      .fetchMe()
+      .then((freshUser) => {
+        if (active && freshUser) {
+          setSession((prev) => (prev ? { ...prev, user: freshUser } : prev))
+        }
+      })
+      .catch((err) => {
+        if (err?.status === 401 && active) {
+          authService.logout()
+          setSession(null)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [session?.token])
+
   const login = async (credentials) => {
     setLoading(true)
     try {
       const data = await authService.login(credentials)
-      setSession({ user: data.user, token: data.access_token })
-      return data
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const loginWithSSO = async (provider) => {
-    setLoading(true)
-    try {
-      const data = await authService.loginWithSSO(provider)
       setSession({ user: data.user, token: data.access_token })
       return data
     } finally {
@@ -43,15 +52,13 @@ export function AuthProvider({ children }) {
     }
   }
 
-  const updateProfile = (patch) => {
-    const baseUser = user || DEFAULT_USER
-    const nextUser = { ...baseUser, ...patch }
+  const updateProfile = (nextUser) => {
     authService.persistUser(nextUser)
-    setSession((prev) => (prev ? { ...prev, user: nextUser } : { user: nextUser, token: 'demo-session' }))
+    setSession((prev) => (prev ? { ...prev, user: nextUser } : prev))
   }
 
-  const logout = () => {
-    authService.logout()
+  const logout = async () => {
+    await authService.logout()
     setSession(null)
   }
 
@@ -62,7 +69,6 @@ export function AuthProvider({ children }) {
         isAuthenticated,
         loading,
         login,
-        loginWithSSO,
         register,
         updateProfile,
         logout,

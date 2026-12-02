@@ -62,13 +62,13 @@ function evaluatePassword(pw) {
 
 export function RegisterPage() {
   const navigate = useNavigate()
-  const { register, loginWithSSO, loading } = useAuth()
+  const { register, loading } = useAuth()
   const { addToast } = useToast()
 
-  const [fullName, setFullName] = useState('Alex Morgan')
-  const [email, setEmail] = useState('alex.morgan@company.com')
-  const [password, setPassword] = useState('TalkNotes#2025!')
-  const [confirmPassword, setConfirmPassword] = useState('TalkNotes#2025!')
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [agreed, setAgreed] = useState(true)
   const [touched, setTouched] = useState({})
@@ -150,10 +150,13 @@ export function RegisterPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={async () => {
-                await loginWithSSO('google')
-                navigate('/')
-              }}
+              onClick={() =>
+                addToast({
+                  title: 'Google Workspace SSO not configured',
+                  description: 'Create an account with your work email below.',
+                  tone: 'info',
+                })
+              }
               className="tn-btn-secondary py-2.5 justify-center"
             >
               <GoogleIcon />
@@ -161,10 +164,13 @@ export function RegisterPage() {
             </button>
             <button
               type="button"
-              onClick={async () => {
-                await loginWithSSO('saml')
-                navigate('/')
-              }}
+              onClick={() =>
+                addToast({
+                  title: 'SAML SSO not configured',
+                  description: 'Create an account with your work email below.',
+                  tone: 'info',
+                })
+              }
               className="tn-btn-secondary py-2.5 justify-center"
             >
               <KeyRound className="h-4 w-4 text-[var(--color-cyan)]" />

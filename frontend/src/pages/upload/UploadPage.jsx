@@ -1,211 +1,187 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AudioLines, CheckCircle2, FolderUp, Shield, Sparkles, UploadCloud, X } from 'lucide-react'
+import { AudioLines, CheckCircle2, FolderUp, RefreshCw, Shield, Sparkles, UploadCloud, X } from 'lucide-react'
 import { GlassCard } from '../../components/common/GlassCard'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { ProcessingPipeline } from '../../components/upload/ProcessingPipeline'
 import { useMeetings, useToast } from '../../hooks/useAppState'
-import { UPLOAD_PIPELINE_STAGES_TEMPLATE } from '../../services/mockData'
+import { meetingsService } from '../../services/meetingsService'
 
-const WAVEFORM_SNAPSHOT = [28, 42, 74, 38, 66, 92, 50, 76, 84, 46, 88, 62, 70, 52, 90, 44, 60, 72]
-
-const TELEMETRY_LOGS = [
-  { ts: '10:41:58', level: '[INFO]', color: 'text-[var(--color-green)]', text: 'Dual-channel payload demuxed. 54.3m audio frames mapped.' },
-  { ts: '10:42:00', level: '[VAD]', color: 'text-[var(--text-primary)]', text: 'Spectral speech boundaries confirmed. 4 isolated speakers tagged.' },
-  { ts: '10:42:01', level: '[DIAR]', color: 'text-[var(--text-secondary)]', text: 'Chunk 22/36 diarized: Speaker 01 (Alex M.) - 99.4% confidence' },
-  { ts: '10:42:03', level: '[DIAR]', color: 'text-[var(--text-secondary)]', text: 'Chunk 23/36 diarized: Speaker 02 (Elena R.) - 98.7% confidence' },
-  { ts: '10:42:04', level: '[SYNC]', color: 'text-[var(--color-cyan)]', text: 'Acoustic inflection mapped. Sub-1.2s inference active.' },
-  { ts: '10:42:06', level: '[NLP]', color: 'text-[var(--color-purple)]', text: 'Synthesizing timestamps for topic segments...' },
+const STAGE_ORDER = [
+  { key: 'queued', title: '1. Queuing audio payload', detail: 'Audio validated & saved to private storage' },
+  { key: 'transcribing', title: '2. FFmpeg & Faster-Whisper STT', detail: 'Converting to 16kHz WAV & extracting timestamped segments' },
+  { key: 'summarizing', title: '3. Generating 5-line summary', detail: 'Ollama local LLM executive synthesis' },
+  { key: 'extracting_actions', title: '4. Extracting action items', detail: 'Identifying tasks, owners, and due dates' },
+  { key: 'extracting_decisions', title: '5. Extracting verified decisions', detail: 'Linking decisions to transcript segment IDs' },
+  { key: 'indexing_embeddings', title: '6. Indexing ChromaDB vectors', detail: 'Generating SentenceTransformer embeddings for RAG' },
 ]
+
+function buildStagesFromJob(job, uploadProgress) {
+  if (!job) {
+    return STAGE_ORDER.map((s, idx) => ({
+      id: idx + 1,
+      title: s.title,
+      detail: s.detail,
+      queuedDetail: s.detail,
+      status: idx === 0 && uploadProgress > 0 ? 'processing' : 'pending',
+      progress: idx === 0 ? uploadProgress : 0,
+    }))
+  }
+
+  if (job.status === 'completed') {
+    return STAGE_ORDER.map((s, idx) => ({
+      id: idx + 1,
+      title: s.title,
+      detail: s.detail,
+      queuedDetail: s.detail,
+      status: 'completed',
+      progress: 100,
+    }))
+  }
+
+  const activeIdx = Math.max(
+    0,
+    STAGE_ORDER.findIndex((s) => s.key === job.current_stage)
+  )
+
+  return STAGE_ORDER.map((s, idx) => {
+    if (job.status === 'failed' && idx === activeIdx) {
+      return {
+        id: idx + 1,
+        title: s.title,
+        detail: job.error_message || 'Stage failed.',
+        queuedDetail: s.detail,
+        status: 'failed',
+        progress: job.progress || 0,
+      }
+    }
+    if (idx < activeIdx) {
+      return { id: idx + 1, title: s.title, detail: s.detail, queuedDetail: s.detail, status: 'completed', progress: 100 }
+    }
+    if (idx === activeIdx) {
+      return {
+        id: idx + 1,
+        title: s.title,
+        detail: s.detail,
+        queuedDetail: s.detail,
+        status: job.status === 'queued' ? 'pending' : 'processing',
+        progress: job.progress || 0,
+      }
+    }
+    return { id: idx + 1, title: s.title, detail: s.detail, queuedDetail: s.detail, status: 'pending', progress: 0 }
+  })
+}
 
 export function UploadPage() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { addUploadedMeeting } = useMeetings()
+  const { refreshMeetings } = useMeetings()
   const { addToast } = useToast()
   const inputRef = useRef(null)
 
-  const preloaded = location.state?.preloadedFile
-
-  const [activeFile, setActiveFile] = useState(() =>
-    preloaded
-      ? {
-          name: preloaded.name,
-          sizeLabel: `${(preloaded.size / (1024 * 1024)).toFixed(1)} MB`,
-          duration: '28m 40s',
-          sampleRate: '48kHz Dual-Stem 24-bit',
-          uploadTime: '2.1s',
-          url: URL.createObjectURL(preloaded),
-        }
-      : {
-          name: 'Q3_Strategic_Executive_Sync_2025_Master.wav',
-          sizeLabel: '142.8 MB',
-          duration: '54m 18s',
-          sampleRate: '48kHz Dual-Stem 24-bit',
-          uploadTime: '4.2s',
-          url: null,
-        }
-  )
-
-  const [stages, setStages] = useState(UPLOAD_PIPELINE_STAGES_TEMPLATE)
-  const [noiseWarning, setNoiseWarning] = useState(false)
+  const preloaded = location.state?.preloadedFile || null
+  const [selectedFile, setSelectedFile] = useState(preloaded)
+  const [title, setTitle] = useState(preloaded ? preloaded.name.replace(/\.[^.]+$/, '') : '')
+  const [language, setLanguage] = useState('auto')
+  const [tags] = useState('')
   const [dragOver, setDragOver] = useState(false)
-  const [chunk, setChunk] = useState(24)
 
-  const overallProgress = Math.round(
-    stages.reduce((sum, st) => sum + st.progress, 0) / stages.length
-  )
-  const isCompleted = stages.every((s) => s.status === 'completed')
+  const [uploading, setUploading] = useState(false)
+  const [uploadPct, setUploadPct] = useState(0)
+  const [uploadError, setUploadError] = useState('')
+  const [jobInfo, setJobInfo] = useState(null)
+  const [meetingId, setMeetingId] = useState(null)
+
+  const stages = buildStagesFromJob(jobInfo, uploadPct)
+  const overallProgress = jobInfo ? jobInfo.progress : uploadPct
 
   useEffect(() => {
-    if (!activeFile || isCompleted || stages.some((s) => s.status === 'failed')) return
-    const timer = setInterval(() => {
-      setChunk((c) => (c < 36 ? c + 1 : 36))
-      setStages((prev) => {
-        const idx = prev.findIndex((s) => s.status === 'processing')
-        if (idx === -1) return prev
-        const current = prev[idx]
-        if (current.progress < 100) {
-          const nextProg = Math.min(100, current.progress + 8)
-          return prev.map((s, i) =>
-            i === idx
-              ? {
-                  ...s,
-                  progress: nextProg,
-                  status: nextProg === 100 ? 'completed' : 'processing',
-                }
-              : i === idx + 1 && nextProg === 100
-              ? { ...s, status: 'processing', progress: 15 }
-              : s
-          )
+    if (!jobInfo?.id || jobInfo.status === 'completed' || jobInfo.status === 'failed') return
+
+    const timer = setInterval(async () => {
+      try {
+        const updated = await meetingsService.getJobStatus(jobInfo.id)
+        setJobInfo(updated)
+        if (updated.status === 'completed') {
+          await refreshMeetings()
+          addToast({
+            title: 'Meeting processing completed',
+            description: 'Transcript, summary, actions, and RAG vectors are ready.',
+            tone: 'success',
+          })
+        } else if (updated.status === 'failed') {
+          addToast({
+            title: 'Processing failed',
+            description: updated.error_message || 'Check backend worker logs.',
+            tone: 'error',
+          })
         }
-        return prev
-      })
-    }, 1800)
+      } catch {
+        // Keep polling on transient error
+      }
+    }, 2000)
+
     return () => clearInterval(timer)
-  }, [activeFile, isCompleted, stages])
+  }, [jobInfo, refreshMeetings, addToast])
 
   const handleFilePick = (file) => {
     if (!file) return
-    const allowed = ['mp3', 'wav', 'm4a', 'flac']
     const ext = file.name.split('.').pop()?.toLowerCase()
-    if (ext && !allowed.includes(ext) && !file.type.startsWith('audio/')) {
-      addToast({
-        title: 'Unsupported file format',
-        description: 'Please upload MP3, WAV, M4A, or FLAC audio.',
-        tone: 'error',
-      })
+    if (!['mp3', 'wav', 'm4a'].includes(ext || '')) {
+      setUploadError('Unsupported audio format. Allowed formats: MP3, WAV, M4A.')
       return
     }
-    setActiveFile({
-      name: file.name,
-      sizeLabel: `${Math.max(0.1, file.size / (1024 * 1024)).toFixed(1)} MB`,
-      duration: '18m 12s',
-      sampleRate: '48kHz Dual-Stem 24-bit',
-      uploadTime: '1.8s',
-      url: URL.createObjectURL(file),
-    })
-    setStages(
-      UPLOAD_PIPELINE_STAGES_TEMPLATE.map((s, idx) =>
-        idx === 0
-          ? { ...s, status: 'completed', progress: 100 }
-          : idx === 1
-          ? { ...s, status: 'processing', progress: 35 }
-          : { ...s, status: 'pending', progress: 0 }
+    setUploadError('')
+    setSelectedFile(file)
+    setTitle(file.name.replace(/\.[^.]+$/, ''))
+    setJobInfo(null)
+    setMeetingId(null)
+    setUploadPct(0)
+  }
+
+  const handleStartUpload = async (e) => {
+    e.preventDefault()
+    if (!selectedFile || uploading) return
+    setUploading(true)
+    setUploadError('')
+    setUploadPct(0)
+
+    try {
+      const res = await meetingsService.uploadAudio(
+        selectedFile,
+        { title: title.trim() || selectedFile.name, language, tags },
+        (pct) => setUploadPct(pct)
       )
-    )
-    setChunk(8)
-    setNoiseWarning(false)
-    addToast({ title: 'Audio uploaded', description: `${file.name} ingestion started.`, tone: 'success' })
-  }
-
-  const fastForwardAll = () => {
-    setStages((prev) => prev.map((s) => ({ ...s, status: 'completed', progress: 100 })))
-    setChunk(36)
-    addToast({
-      title: 'Pipeline Completed',
-      description: 'Diarized transcript, 5-line synthesis, and action items ready.',
-      tone: 'success',
-    })
-  }
-
-  const simulateNoise = () => {
-    setNoiseWarning(true)
-    setStages((prev) =>
-      prev.map((s) => (s.id === 3 ? { ...s, status: 'failed' } : s))
-    )
-    addToast({
-      title: 'Acoustic Degradation Detected',
-      description: 'Background SNR dropped below threshold. Retry with Denoise Filter.',
-      tone: 'error',
-    })
-  }
-
-  const retryFailed = () => {
-    setNoiseWarning(false)
-    setStages((prev) =>
-      prev.map((s) => (s.status === 'failed' ? { ...s, status: 'processing', progress: 72 } : s))
-    )
-    addToast({ title: 'Retrying Whisper v3 Turbo stage', description: 'Acoustic denoise filter engaged.', tone: 'info' })
-  }
-
-  const handleOpenSynthesizedWorkspace = () => {
-    if (activeFile && activeFile.name !== 'Q3_Strategic_Executive_Sync_2025_Master.wav') {
-      const cleanTitle = activeFile.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
-      const newId = `rec_${Date.now().toString(36)}`
-      addUploadedMeeting({
-        id: newId,
-        title: cleanTitle,
-        categoryBadge: 'INGESTED AUDIO',
-        status: 'Completed',
-        accuracy: '99.2% transcription confidence',
-        dateLabel: 'Just now • Local Upload',
-        relativeDate: 'Just now',
-        durationLabel: activeFile.duration,
-        shortDuration: activeFile.duration.split(' ')[0],
-        durationSeconds: 1092,
-        audioUrl: activeFile.url,
-        tags: ['#uploaded', '#whisper-v3'],
-        speakers: [
-          { id: 'alex', name: 'Alex Morgan', shortName: 'Alex M.', role: 'Host', initials: 'AM', color: '#9177FF', share: 45, duration: '08m 10s' },
-          { id: 'elena', name: 'Elena R.', shortName: 'Elena R.', role: 'Guest', initials: 'ER', color: '#77C8FF', share: 35, duration: '06m 20s' },
-          { id: 'david', name: 'David K.', shortName: 'David K.', role: 'Lead', initials: 'DK', color: '#45D6AD', share: 20, duration: '03m 42s' },
-        ],
-        executiveSummary: `Automated demonstration synthesis generated for ${cleanTitle} (${activeFile.sampleRate}).`,
-        summaryPoints: [
-          { code: '01 // AUDIO INGESTION', text: `Processed ${activeFile.sizeLabel} across ${activeFile.sampleRate}.` },
-          { code: '02 // DIARIZATION', text: '3 speakers isolated with 99.2% acoustic match accuracy.' },
-        ],
-        dashboardBullets: [`Ingested ${activeFile.name} (${activeFile.sizeLabel}) via client pipeline preview.`],
-        metrics: {
-          speakerDominance: { value: '45.0%', detail: 'Alex M.', progress: 45 },
-          actionConversion: { value: '2 Items', detail: '100% Assigned', sub: 'Demo synthesis' },
-          consensusConfidence: { value: '95.0%', detail: 'Verified', sub: 'Zero-Retention' },
-          pacingCadence: { value: '140 wpm', detail: 'Clear audio', sub: '48kHz' },
-        },
-        discussionPoints: [],
-        transcript: [
-          {
-            id: 'tr-up-1',
-            speakerId: 'alex',
-            timestamp: '00:15',
-            seconds: 15,
-            confidence: 99.2,
-            text: `Loaded local recording "${activeFile.name}" into TalkNotes AI workspace preview.`,
-          },
-        ],
-        actionItems: [],
-        decisions: [],
+      setMeetingId(res.meeting_id)
+      const initialJob = await meetingsService.getJobStatus(res.job_id)
+      setJobInfo(initialJob)
+      await refreshMeetings()
+      addToast({
+        title: 'Audio uploaded',
+        description: `Meeting queued (status: ${initialJob.status}).`,
+        tone: 'success',
       })
-      navigate(`/meetings/${newId}`)
-      return
+    } catch (err) {
+      setUploadError(err.message || 'Upload failed.')
+      addToast({ title: 'Upload failed', description: err.message, tone: 'error' })
+    } finally {
+      setUploading(false)
     }
-    navigate('/meetings/rec_8f99d10')
+  }
+
+  const handleRetry = async () => {
+    if (!jobInfo?.id) return
+    try {
+      const retried = await meetingsService.retryJob(jobInfo.id)
+      setJobInfo(retried)
+      addToast({ title: 'Job re-queued', tone: 'info' })
+    } catch (err) {
+      addToast({ title: 'Retry failed', description: err.message, tone: 'error' })
+    }
   }
 
   return (
     <div className="space-y-5">
-      {/* Header Row */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="text-[11px] text-[var(--text-muted)] mb-1">
@@ -215,111 +191,38 @@ export function UploadPage() {
             Upload Meeting Audio
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)] max-w-2xl">
-            Ingest raw multi-channel audio recordings, stem tracks, or voicemails into high-density
-            diarized transcripts, timestamped intelligence, and verifiable action items.
+            Upload MP3, WAV, or M4A recordings to PostgreSQL + Celery for Faster-Whisper transcription,
+            Ollama synthesis, and ChromaDB RAG indexing.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge tone="cyan">Whisper v3 Turbo HD</StatusBadge>
+          <StatusBadge tone="cyan">Faster-Whisper + FFmpeg</StatusBadge>
           <StatusBadge tone="green">
-            <Shield className="h-3 w-3" /> Zero-Retention Enclave
+            <Shield className="h-3 w-3" /> Private Storage
           </StatusBadge>
-          <StatusBadge tone="neutral">Max File: 500 MB</StatusBadge>
+          <StatusBadge tone="neutral">Max File: 100 MB</StatusBadge>
         </div>
       </div>
 
-      {/* Pipeline Stepper Strip */}
-      <GlassCard secondary className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--text-muted)]" />
-            1. Dropzone &amp; Preparation
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-[var(--color-purple)] font-medium">
-            <span className="h-2 w-2 rounded-full bg-[var(--color-purple)]" />
-            2. Live Ingestion &amp; Processing ({overallProgress}%)
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 ${
-              isCompleted ? 'text-[var(--color-green)] font-semibold' : 'text-[var(--text-muted)]'
-            }`}
-          >
-            <span className="h-2 w-2 rounded-full bg-[var(--color-green)]" />
-            3. Synthesis Ready
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 ${
-              noiseWarning ? 'text-[var(--color-error)] font-semibold' : 'text-[var(--text-muted)]'
-            }`}
-          >
-            <span className="h-2 w-2 rounded-full bg-[var(--color-error)]" />
-            4. Acoustic Degradation Warning
-          </span>
-        </div>
-        <span className="text-[11px] text-[var(--color-green)]">
-          • Acoustic cluster node-09 online
-        </span>
-      </GlassCard>
-
-      {/* Active File Card or Dropzone */}
       <input
         ref={inputRef}
         type="file"
-        accept=".mp3,.wav,.m4a,.flac,audio/*"
+        accept=".mp3,.wav,.m4a,audio/*"
         className="sr-only"
         onChange={(e) => handleFilePick(e.target.files?.[0])}
       />
 
-      {activeFile ? (
-        <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] text-[var(--color-purple)]">
-              <AudioLines className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                  {activeFile.name}
-                </span>
-                <StatusBadge tone="green">Ingestion Lock</StatusBadge>
-              </div>
-              <div className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {activeFile.sizeLabel} • Duration: {activeFile.duration} • {activeFile.sampleRate} •{' '}
-                <span className="text-[var(--color-green)]">
-                  Upload Complete ({activeFile.uploadTime})
-                </span>
-              </div>
-            </div>
-          </div>
+      {uploadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] px-4 py-3 text-xs text-[var(--color-error)]"
+        >
+          {uploadError}
+        </div>
+      )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              className="tn-btn-secondary text-xs py-1.5"
-            >
-              <FolderUp className="h-3.5 w-3.5" />
-              <span>Replace File</span>
-            </button>
-            <button
-              type="button"
-              onClick={simulateNoise}
-              className="tn-btn-secondary text-xs py-1.5"
-            >
-              Simulate Noise Degradation
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveFile(null)}
-              aria-label="Remove uploaded file"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)] hover:text-[var(--color-error)]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </GlassCard>
-      ) : (
+      {!selectedFile ? (
         <div
           onDragOver={(e) => {
             e.preventDefault()
@@ -342,7 +245,7 @@ export function UploadPage() {
             Drop meeting audio file here to start ingestion
           </h2>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Supported formats: MP3, WAV, M4A, FLAC • Maximum file size 500 MB
+            Supported formats: MP3, WAV, M4A • Maximum file size 100 MB
           </p>
           <button
             type="button"
@@ -352,92 +255,154 @@ export function UploadPage() {
             Select Audio File
           </button>
         </div>
+      ) : (
+        <GlassCard className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] text-[var(--color-purple)]">
+                <AudioLines className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                    {selectedFile.name}
+                  </span>
+                  <StatusBadge tone="cyan">
+                    {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                  </StatusBadge>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                disabled={uploading}
+                className="tn-btn-secondary text-xs py-1.5"
+              >
+                <FolderUp className="h-3.5 w-3.5" />
+                <span>Replace File</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedFile(null)
+                  setJobInfo(null)
+                }}
+                disabled={uploading}
+                aria-label="Remove uploaded file"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)] hover:text-[var(--color-error)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {!jobInfo && (
+            <form onSubmit={handleStartUpload} className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[var(--border-subtle)]">
+              <div className="sm:col-span-2">
+                <label htmlFor="up-title" className="block text-[11px] text-[var(--text-muted)] mb-1">
+                  Meeting Title
+                </label>
+                <input
+                  id="up-title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Marketing Q3 Budget Review"
+                  className="tn-input text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="up-lang" className="block text-[11px] text-[var(--text-muted)] mb-1">
+                  Language
+                </label>
+                <select
+                  id="up-lang"
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  className="tn-input text-xs"
+                >
+                  <option value="auto">Auto Detect</option>
+                  <option value="en">English (en)</option>
+                  <option value="hi">Hindi (hi)</option>
+                  <option value="mr">Marathi (mr)</option>
+                </select>
+              </div>
+              <div className="flex items-end">
+                <button type="submit" disabled={uploading} className="tn-btn-primary w-full text-xs py-2.5">
+                  {uploading ? `Uploading ${uploadPct}%...` : 'Upload & Process'}
+                </button>
+              </div>
+            </form>
+          )}
+        </GlassCard>
       )}
 
-      {/* Main 2-Column Pipeline + Telemetry */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-7">
           <ProcessingPipeline
             stages={stages}
             overallProgress={overallProgress}
-            estimatedRemaining="Est. ~18s remaining"
-            onFastForward={fastForwardAll}
-            onRetryFailed={retryFailed}
-            onOpenWorkspace={handleOpenSynthesizedWorkspace}
+            estimatedRemaining={jobInfo ? `Status: ${jobInfo.status}` : 'Ready to upload'}
+            onFastForward={() => {}}
+            onRetryFailed={handleRetry}
+            onOpenWorkspace={() => meetingId && navigate(`/meetings/${meetingId}`)}
           />
         </div>
 
-        <div className="xl:col-span-5 space-y-5">
-          {/* Real-Time Waveform Ingestion */}
-          <GlassCard className="p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                <span className="h-2 w-2 rounded-full bg-[var(--color-green)]" />
-                Real-Time Waveform Ingestion
-              </span>
-              <span className="tn-font-mono text-[11px] text-[var(--text-muted)]">
-                Chunk {chunk}/36
-              </span>
-            </div>
-
-            <div className="flex h-20 items-end justify-between gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] px-4 py-3">
-              {WAVEFORM_SNAPSHOT.map((h, i) => (
-                <span
-                  key={i}
-                  style={{ height: `${h}%`, animationDelay: `${i * 0.06}s` }}
-                  className={`flex-1 rounded-full ${
-                    i % 4 === 2
-                      ? 'bg-[var(--color-purple)]'
-                      : i % 3 === 0
-                      ? 'bg-[var(--color-cyan)]'
-                      : 'bg-[var(--color-green)]'
-                  } ${!isCompleted ? 'tn-eq-bar' : ''}`}
-                />
-              ))}
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 text-[11px]">
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-2">
-                <div className="text-[var(--text-muted)]">Speaker 01: Alex M.</div>
-                <div className="font-semibold text-[var(--text-primary)]">(38%)</div>
-              </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-2">
-                <div className="text-[var(--text-muted)]">Speaker 02: Elena R.</div>
-                <div className="font-semibold text-[var(--text-primary)]">(31%)</div>
-              </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-2">
-                <div className="text-[var(--text-muted)]">Speaker 03: David K.</div>
-                <div className="font-semibold text-[var(--text-primary)]">(22%)</div>
-              </div>
-            </div>
-          </GlassCard>
-
-          {/* Inference Telemetry Stream */}
+        <div className="xl:col-span-5 space-y-4">
           <GlassCard className="p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                <Sparkles className="h-3.5 w-3.5 text-[var(--color-cyan)]" />
-                Inference Telemetry Stream
+                <Sparkles className="h-4 w-4 text-[var(--color-purple)]" />
+                Job Status &amp; Telemetry
               </span>
-              <span className="tn-font-mono text-[10px] text-[var(--text-muted)]">
-                cluster: us-east-inference-04
-              </span>
-            </div>
-
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 tn-font-mono text-[11px] space-y-2 leading-relaxed">
-              {TELEMETRY_LOGS.map((log, i) => (
-                <div key={i} className={log.color}>
-                  <span className="text-[var(--text-muted)]">[{log.ts}]</span> {log.level}{' '}
-                  {log.text}
-                </div>
-              ))}
-              {isCompleted && (
-                <div className="text-[var(--color-green)] flex items-center gap-1.5 pt-1">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>[DONE] Workspace vector graph &amp; executive summary committed.</span>
-                </div>
+              {jobInfo && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const fresh = await meetingsService.getJobStatus(jobInfo.id)
+                    setJobInfo(fresh)
+                  }}
+                  className="tn-btn-secondary text-[11px] py-1 px-2"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Refresh</span>
+                </button>
               )}
             </div>
+
+            {!jobInfo ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Select an audio file and click &ldquo;Upload &amp; Process&rdquo; to enqueue the
+                Celery worker pipeline.
+              </p>
+            ) : (
+              <div className="space-y-2 tn-font-mono text-xs text-[var(--text-secondary)]">
+                <div>Job ID: {jobInfo.id}</div>
+                <div>Meeting ID: {jobInfo.meeting_id}</div>
+                <div>Stage: {jobInfo.current_stage}</div>
+                <div>Status: {jobInfo.status} ({jobInfo.progress}%)</div>
+                {jobInfo.error_message && (
+                  <div className="text-[var(--color-error)] pt-1">Error: {jobInfo.error_message}</div>
+                )}
+                {jobInfo.status === 'completed' && meetingId && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/meetings/${meetingId}`)}
+                      className="tn-btn-primary text-xs"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Open Meeting Workspace →</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </GlassCard>
         </div>
       </div>

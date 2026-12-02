@@ -45,11 +45,11 @@ function GoogleIcon() {
 
 export function LoginPage() {
   const navigate = useNavigate()
-  const { login, loginWithSSO, loading } = useAuth()
+  const { login, loading } = useAuth()
   const { addToast } = useToast()
 
-  const [email, setEmail] = useState('alex.morgan@company.com')
-  const [password, setPassword] = useState('••••••••••••')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
   const [touched, setTouched] = useState({})
@@ -81,18 +81,12 @@ export function LoginPage() {
     }
   }
 
-  const handleSSO = async (provider) => {
-    try {
-      await loginWithSSO(provider)
-      addToast({
-        title: `${provider === 'google' ? 'Google Workspace' : 'SAML / Okta SSO'} verified`,
-        description: 'Zero-retention session established.',
-        tone: 'success',
-      })
-      navigate('/')
-    } catch (err) {
-      setFormError(err.message || 'SSO authentication failed.')
-    }
+  const handleSSO = (provider) => {
+    addToast({
+      title: `${provider === 'google' ? 'Google Workspace' : 'SAML / Okta SSO'} not configured`,
+      description: 'Use work email & password authentication for this deployment.',
+      tone: 'info',
+    })
   }
 
   return (

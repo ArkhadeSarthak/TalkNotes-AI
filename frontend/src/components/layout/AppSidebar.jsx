@@ -44,8 +44,8 @@ export function AppSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMob
     ? Math.min(100, Number(((user.storageUsedHrs / user.storageLimitHrs) * 100).toFixed(1)))
     : 42.8
 
-  const handleLogout = () => {
-    logout()
+  const handleLogout = async () => {
+    await logout()
     addToast({ title: 'Signed out', description: 'Your session has been closed securely.', tone: 'info' })
     navigate('/login')
   }
@@ -289,6 +289,7 @@ export function AppSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMob
                 <SpeakerAvatar
                   initials={user?.avatarInitials || 'AM'}
                   name={user?.name || 'Alex Morgan'}
+                  src={user?.avatarUrl}
                   color="#9177FF"
                   size="sm"
                 />
