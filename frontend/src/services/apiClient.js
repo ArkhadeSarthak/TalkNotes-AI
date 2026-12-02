@@ -1,11 +1,12 @@
 import axios from 'axios'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 export const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API !== 'false'
+export const USE_BACKEND_CHAT = import.meta.env.VITE_USE_BACKEND_CHAT !== 'false'
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -13,6 +14,9 @@ const apiClient = axios.create({
 
 apiClient.interceptors.request.use(
   (config) => {
+    if (config.data instanceof FormData && config.headers) {
+      delete config.headers['Content-Type']
+    }
     try {
       const token = localStorage.getItem('talknotes_access_token')
       if (token) {

@@ -1,1 +1,92 @@
-[] 
+[
+    {
+        "id": 1,
+        "scope": "single",
+        "question": "What total budget did the client approve?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 2,
+        "scope": "single",
+        "question": "Who is responsible for sending the revised proposal?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 3,
+        "scope": "single",
+        "question": "When is the deadline for the revised proposal?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 4,
+        "scope": "single",
+        "question": "Which social media platform was prioritized for Q3 ads?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 5,
+        "scope": "single",
+        "question": "What target ROI or conversion metric was mentioned?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 6,
+        "scope": "single",
+        "question": "When is the next follow-up call scheduled?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 7,
+        "scope": "single",
+        "question": "What issue did the design team raise about the landing page?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 8,
+        "scope": "global",
+        "question": "Across all meetings, which client has the highest approved budget?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 9,
+        "scope": "global",
+        "question": "What tasks are assigned to Priya across all recordings?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 10,
+        "scope": "global",
+        "question": "Which meetings mentioned delays in asset delivery?",
+        "expected_type": "cited_answer"
+    },
+    {
+        "id": 11,
+        "scope": "single",
+        "question": "Did the client mention any competitor names?",
+        "expected_type": "not_discussed"
+    },
+    {
+        "id": 12,
+        "scope": "single",
+        "question": "What is the client's personal phone number?",
+        "expected_type": "not_discussed"
+    },
+    {
+        "id": 13,
+        "scope": "single",
+        "question": "Did anyone discuss employee salaries or bonuses?",
+        "expected_type": "not_discussed"
+    },
+    {
+        "id": 14,
+        "scope": "single",
+        "question": "Which cloud hosting provider was chosen for the database?",
+        "expected_type": "not_discussed"
+    },
+    {
+        "id": 15,
+        "scope": "global",
+        "question": "Was cryptocurrency payment discussed in any meeting?",
+        "expected_type": "not_discussed"
+    }
+]

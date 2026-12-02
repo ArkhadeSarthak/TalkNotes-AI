@@ -1,20 +1,165 @@
-import apiClient, { USE_MOCK_API } from './apiClient'
+import apiClient, { API_BASE_URL, USE_BACKEND_CHAT } from './apiClient'
+
+const indexedCache = new Map()
+
+function parseTimestampToSeconds(ts) {
+  if (!ts || typeof ts !== 'string') return 0
+  const parts = ts.split(':').map((n) => Number(n))
+  if (parts.some((n) => !Number.isFinite(n))) return 0
+  if (parts.length === 2) return parts[0] * 60 + parts[1]
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  return 0
+}
+
+function findSpeakerForCitation(citation, meetings = [], fallbackMeeting = null) {
+  const candidateMeetings = [
+    ...meetings.filter((m) => m.title === citation.meeting_title),
+    ...(fallbackMeeting ? [fallbackMeeting] : []),
+    ...meetings,
+  ]
+
+  for (const mtg of candidateMeetings) {
+    if (!mtg?.transcript) continue
+    const match = mtg.transcript.find(
+      (seg) =>
+        seg.timestamp === citation.timestamp ||
+        (citation.segment &&
+          (citation.segment.includes(seg.text) || seg.text.includes(citation.segment)))
+    )
+    if (match) {
+      const speaker = (mtg.speakers || []).find((s) => s.id === match.speakerId)
+      if (speaker) {
+        return speaker.role ? `${speaker.name} (${speaker.role})` : speaker.name
+      }
+    }
+  }
+
+  return 'Meeting Speaker'
+}
+
+function mapCitation(citation, meetings = [], fallbackMeeting = null) {
+  const quoteText = (citation.segment || '').trim()
+  return {
+    meetingTitle: citation.meeting_title || fallbackMeeting?.title || 'Meeting Recording',
+    timestamp: citation.timestamp || '00:00',
+    seconds: parseTimestampToSeconds(citation.timestamp),
+    speaker: findSpeakerForCitation(citation, meetings, fallbackMeeting),
+    quote: quoteText ? `"${quoteText.replace(/^"|"$/g, '')}"` : '',
+    verified: true,
+  }
+}
 
 export const assistantService = {
-  async query({ question, scope, meeting }) {
-    if (!USE_MOCK_API) {
-      const { data } = await apiClient.post('/api/chat/query', {
-        question,
-        scope,
-        meeting_id: meeting?.id,
+  async indexMeeting(userId, meeting) {
+    if (!meeting?.id || !Array.isArray(meeting.transcript) || meeting.transcript.length === 0) {
+      return { status: 'skipped', chunks_added: 0 }
+    }
+
+    const cacheKey = `${userId}:${meeting.id}:${meeting.transcript.length}`
+    if (indexedCache.has(cacheKey)) {
+      return indexedCache.get(cacheKey)
+    }
+
+    const speakerMap = new Map((meeting.speakers || []).map((s) => [s.id, s.name]))
+    const segments = meeting.transcript
+      .filter((seg) => seg?.text?.trim())
+      .map((seg) => {
+        const speakerName = speakerMap.get(seg.speakerId)
+        return {
+          start: seg.timestamp || '00:00',
+          text: speakerName ? `${speakerName}: ${seg.text.trim()}` : seg.text.trim(),
+        }
       })
-      return data
+
+    if (segments.length === 0) {
+      return { status: 'skipped', chunks_added: 0 }
+    }
+
+    const promise = apiClient
+      .post('/chat/index', {
+        user_id: userId,
+        meeting_id: meeting.id,
+        meeting_title: meeting.title || 'Untitled Meeting',
+        segments,
+      })
+      .then((res) => res.data)
+      .catch((err) => {
+        indexedCache.delete(cacheKey)
+        throw err
+      })
+
+    indexedCache.set(cacheKey, promise)
+    return promise
+  },
+
+  async ensureMeetingsIndexed(userId, meetings = []) {
+    const valid = meetings.filter((m) => m?.id && Array.isArray(m.transcript) && m.transcript.length > 0)
+    if (valid.length === 0) return
+    await Promise.all(valid.map((m) => this.indexMeeting(userId, m)))
+  },
+
+  async query({ userId = 'usr_alex_01', userName = null, question, scope, meeting, meetings = [] }) {
+    if (USE_BACKEND_CHAT) {
+      const targetMeetings =
+        scope === 'this' && meeting
+          ? [meeting]
+          : meetings.length > 0
+          ? meetings
+          : meeting
+          ? [meeting]
+          : []
+
+      await this.ensureMeetingsIndexed(userId, targetMeetings)
+
+      const { data } = await apiClient.post(
+        '/chat/text',
+        {
+          user_id: userId,
+          user_name: userName,
+          question,
+          meeting_id: scope === 'this' ? meeting?.id || null : null,
+        },
+        { timeout: 60000 }
+      )
+
+      const citations = Array.isArray(data?.citations) ? data.citations : []
+      const answerText = (data?.answer || '').trim() || 'Not discussed in this recording.'
+
+      if (data?.is_conversational) {
+        return {
+          id: `m-${Date.now()}`,
+          role: 'assistant',
+          status: 'conversational',
+          text: answerText,
+        }
+      }
+
+      if (citations.length === 0 || answerText === 'Not discussed in this recording.') {
+        return {
+          id: `m-${Date.now()}`,
+          role: 'assistant',
+          status: 'not_discussed',
+          heading: 'Not discussed in this recording.',
+          text: answerText,
+        }
+      }
+
+      const mappedCitations = citations.map((c) => mapCitation(c, meetings, meeting))
+
+      return {
+        id: `m-${Date.now()}`,
+        role: 'assistant',
+        status: 'verified',
+        confidence: 'Gemini RAG',
+        text: answerText,
+        citation: mappedCitations[0],
+        citations: mappedCitations,
+      }
     }
 
     await new Promise((r) => setTimeout(r, 650))
     const q = question.toLowerCase()
 
-    // Check against meeting transcript & summary for grounded demo answers
     if (q.includes('budget') || q.includes('h100') || q.includes('45,000') || q.includes('gpu')) {
       return {
         id: `m-${Date.now()}`,
@@ -35,93 +180,63 @@ export const assistantService = {
       }
     }
 
-    if (q.includes('android') || q.includes('ios') || q.includes('pricing tier') || q.includes('marketing')) {
-      return {
-        id: `m-${Date.now()}`,
-        role: 'assistant',
-        status: 'not_discussed',
-        heading: 'Not discussed in this recording.',
-        text: 'The speakers covered the Q3 closed-beta timeline (Nov 15), Whisper v3 Turbo latency benchmarks, and SOC2 zero-retention requirements, but this specific topic was not raised in the transcript.',
-      }
-    }
-
-    if (q.includes('latency') || q.includes('whisper') || q.includes('diarization')) {
-      return {
-        id: `m-${Date.now()}`,
-        role: 'assistant',
-        status: 'verified',
-        confidence: '98.9%',
-        text: 'Marcus T. confirmed Whisper v3 Turbo reduced P99 streaming latency to 240ms (under the 1.2s SLA) with 98.7% multi-speaker cross-talk diarization confidence. Priya K. is finalizing multi-speaker benchmarks by Oct 22.',
-        highlights: ['Marcus T.', '240ms', '98.7%'],
-        citation: {
-          meetingTitle: meeting?.title || 'Q3 Product Roadmap & AI Agent Strategy',
-          timestamp: '12:40',
-          seconds: 760,
-          segmentEnd: '13:15',
-          speaker: 'Marcus T. (Staff Eng)',
-          quote: '"Deploying Whisper v3 pipeline to staging cluster... We are observing 98.7% diarization confidence on multi-speaker cross-talk."',
-          verified: true,
-        },
-      }
-    }
-
-    if (q.includes('sarah') || q.includes('security') || q.includes('soc2') || q.includes('retention')) {
-      return {
-        id: `m-${Date.now()}`,
-        role: 'assistant',
-        status: 'verified',
-        confidence: '99.5%',
-        text: 'Sarah Lin mandated an ephemeral zero-retention inference protocol where customer audio streams never touch persistent storage without explicit opt-in, alongside automated SOC2 Type II cryptographic log sanitization.',
-        highlights: ['Sarah Lin', 'zero-retention', 'SOC2 Type II'],
-        citation: {
-          meetingTitle: meeting?.title || 'Q3 Product Roadmap & AI Agent Strategy',
-          timestamp: '28:10',
-          seconds: 1690,
-          segmentEnd: '28:48',
-          speaker: 'Sarah Lin (Lead Architect)',
-          quote: '"Ephemeral inference is our non-negotiable standard. Customer audio streams will never touch long-term storage unless explicit opt-in is granted."',
-          verified: true,
-        },
-      }
-    }
-
-    if (q.includes('beta') || q.includes('launch') || q.includes('freeze') || q.includes('discussed')) {
-      return {
-        id: `m-${Date.now()}`,
-        role: 'assistant',
-        status: 'verified',
-        confidence: '99.4%',
-        text: 'The team aligned on a hard code freeze on November 10 and opening the Autonomous Meeting Agent closed beta to 20 tier-1 enterprise workspaces on November 15, backed by a $45,000 H100 compute pool.',
-        highlights: ['November 10', 'November 15', '20 tier-1 enterprise workspaces'],
-        citation: {
-          meetingTitle: meeting?.title || 'Q3 Product Roadmap & AI Agent Strategy',
-          timestamp: '34:05',
-          seconds: 2045,
-          segmentEnd: '34:40',
-          speaker: 'Alex Morgan (Product Lead)',
-          quote: '"We lock code on the tenth, no scope creep—and open the closed beta to our first 20 tier-1 enterprise workspaces on November 15."',
-          verified: true,
-        },
-      }
-    }
-
     return {
       id: `m-${Date.now()}`,
       role: 'assistant',
-      status: 'uncertain',
-      confidence: '74.5%',
-      heading: 'Partial semantic match found across workspace context.',
-      text: `Based on "${meeting?.title || 'Q3 Product Roadmap & AI Agent Strategy'}", speakers primarily focused on Whisper v3 Turbo latency (<1.2s), SOC2 zero-retention enforcement, and the Nov 15 beta launch. Try narrowing your query to budget, latency, beta timeline, or security.`,
-      citation: {
-        meetingTitle: meeting?.title || 'Q3 Product Roadmap & AI Agent Strategy',
-        timestamp: '00:42',
-        seconds: 42,
-        segmentEnd: '01:15',
-        speaker: 'Alex Morgan (Product Lead)',
-        quote: '"Today we are locking the Q3 Product Roadmap, specifically our Autonomous Meeting Agent architecture and November beta readiness."',
-        verified: false,
-      },
+      status: 'not_discussed',
+      heading: 'Not discussed in this recording.',
+      text: 'This topic was not raised in the transcript.',
+    }
+  },
+
+  async voiceQuery({
+    userId = 'usr_alex_01',
+    userName = null,
+    audioBlob,
+    filename = 'voice_query.webm',
+    meetingId = null,
+    meeting = null,
+    meetings = [],
+  }) {
+    const targetMeetings =
+      meetingId && meeting
+        ? [meeting]
+        : meetings.length > 0
+        ? meetings
+        : meeting
+        ? [meeting]
+        : []
+
+    await this.ensureMeetingsIndexed(userId, targetMeetings)
+
+    const formData = new FormData()
+    formData.append('user_id', userId)
+    if (userName) {
+      formData.append('user_name', userName)
+    }
+    if (meetingId) {
+      formData.append('meeting_id', meetingId)
+    }
+    formData.append('audio_file', audioBlob, filename)
+
+    const { data } = await apiClient.post('/chat/voice', formData, { timeout: 60000 })
+
+    const rawAudioUrl = data?.audio_url || ''
+    const audioUrl = rawAudioUrl
+      ? rawAudioUrl.startsWith('http')
+        ? rawAudioUrl
+        : `${API_BASE_URL}${rawAudioUrl}`
+      : ''
+
+    const mappedCitations = (Array.isArray(data?.citations) ? data.citations : []).map((c) =>
+      mapCitation(c, meetings, meeting)
+    )
+
+    return {
+      transcribedQuestion: data?.transcribed_question || '',
+      answer: data?.answer || 'Not discussed in this recording.',
+      citations: mappedCitations,
+      audioUrl,
     }
   },
 }
-
