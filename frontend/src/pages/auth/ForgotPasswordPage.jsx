@@ -1,38 +1,119 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
-  Headphones,
-  Info,
-  KeyRound,
+  Clock,
+  Link2,
   Lock,
   Mail,
-  MonitorX,
+  RefreshCw,
   Send,
-  Shield,
+  ShieldCheck,
+  Sparkles,
 } from 'lucide-react'
+import {
+  cardGridStagger,
+  errorBannerMotion,
+  featureItem,
+  formCardReveal,
+  heroItem,
+  heroStagger,
+  viewSwitchMotion,
+} from '../../components/auth/authMotion'
 import { BrandLogo } from '../../components/common/BrandLogo'
 import { GlassCard } from '../../components/common/GlassCard'
-import { StatusBadge } from '../../components/common/StatusBadge'
 import { authService } from '../../services/authService'
 import { useToast } from '../../hooks/useAppState'
+import './forget-password.css'
 
-const PROTECTION_BARS = [
-  { h: 28, color: '#9177FF' },
-  { h: 42, color: '#77C8FF' },
-  { h: 74, color: '#77C8FF' },
-  { h: 68, color: '#9177FF' },
-  { h: 92, color: '#45D6AD' },
-  { h: 52, color: '#9177FF' },
-  { h: 78, color: '#77C8FF' },
-  { h: 86, color: '#9177FF' },
-  { h: 44, color: '#45D6AD' },
-  { h: 64, color: '#77C8FF' },
-  { h: 28, color: '#9177FF' },
+const SECURITY_CARDS = [
+  {
+    icon: ShieldCheck,
+    title: 'End-to-End Encryption',
+    description: 'Your data is encrypted in transit and at rest.',
+  },
+  {
+    icon: Lock,
+    title: 'Zero-Knowledge Vault',
+    description: "We can't access your data. Ever.",
+  },
+  {
+    icon: Clock,
+    title: 'Instant Recovery',
+    description: 'Secure link expires in 15 minutes.',
+  },
 ]
+
+function SecurityShieldVisual() {
+  return (
+    <div className="relative flex flex-col items-center justify-center py-2 select-none" aria-hidden="true">
+      {/* Ambient radial halo */}
+      <div className="fp-shield-halo absolute h-44 w-44 rounded-full bg-[radial-gradient(circle,rgba(139,112,255,0.34),transparent_70%)] blur-xl" />
+
+      {/* Concentric rings + Shield SVG */}
+      <div className="relative flex h-40 w-40 items-center justify-center">
+        <div className="absolute inset-0 rounded-full border border-[var(--color-purple)]/20" />
+        <div className="fp-orbit-ring absolute inset-4 rounded-full border border-dashed border-[var(--color-purple)]/30" />
+
+        <svg viewBox="0 0 120 132" className="fp-shield-float relative h-32 w-28 drop-shadow-[0_12px_28px_rgba(124,96,255,0.45)]">
+          <defs>
+            <linearGradient id="tnShieldGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#A78BFA" />
+              <stop offset="50%" stopColor="#7C5CFF" />
+              <stop offset="100%" stopColor="#3B2A85" />
+            </linearGradient>
+            <linearGradient id="tnShieldInner" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#261D57" />
+              <stop offset="100%" stopColor="#12152B" />
+            </linearGradient>
+            <linearGradient id="tnLockGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#C4B5FD" />
+              <stop offset="100%" stopColor="#7C5CFF" />
+            </linearGradient>
+          </defs>
+          {/* Outer shield */}
+          <path
+            d="M60 6L14 24V60C14 91.5 33.7 117.6 60 126C86.3 117.6 106 91.5 106 60V24L60 6Z"
+            fill="url(#tnShieldGrad)"
+          />
+          {/* Inner shield */}
+          <path
+            d="M60 13L21 28.5V60C21 87.3 38 110.2 60 118C82 110.2 99 87.3 99 60V28.5L60 13Z"
+            fill="url(#tnShieldInner)"
+          />
+          {/* Padlock shackle */}
+          <path
+            d="M47 56V47C47 39.8 52.8 34 60 34C67.2 34 73 39.8 73 47V56"
+            fill="none"
+            stroke="#C4B5FD"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+          />
+          {/* Padlock body */}
+          <rect x="41" y="54" width="38" height="30" rx="7" fill="url(#tnLockGrad)" />
+          {/* Keyhole */}
+          <circle cx="60" cy="66" r="3.8" fill="#12152B" />
+          <path d="M58.3 68.5H61.7L62.5 76H57.5L58.3 68.5Z" fill="#12152B" />
+        </svg>
+      </div>
+
+      {/* Password dots pill below shield */}
+      <div className="relative -mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--color-purple-border)] bg-[var(--bg-card)]/90 px-4 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.4)]">
+        {[0, 1, 2, 3, 4, 5].map((dot) => (
+          <span
+            key={dot}
+            style={{ animationDelay: `${dot * 0.16}s` }}
+            className="fp-dot h-1.5 w-1.5 rounded-full bg-[#C4B5FD]"
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
 
 export function ForgotPasswordPage() {
   const { addToast } = useToast()
@@ -43,9 +124,16 @@ export function ForgotPasswordPage() {
   const [resetToken, setResetToken] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [resetDone, setResetDone] = useState(false)
+  const [touched, setTouched] = useState(false)
+
+  const emailError =
+    touched && (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      ? 'Please enter a valid work email address.'
+      : ''
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    setTouched(true)
     setError('')
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError('Please enter a valid work email address.')
@@ -86,304 +174,363 @@ export function ForgotPasswordPage() {
     }
   }
 
+  const handleResend = async () => {
+    if (!email) return
+    setLoading(true)
+    try {
+      await authService.requestPasswordReset(email)
+      addToast({
+        title: 'Recovery link re-sent',
+        description: `A fresh 15-minute token was sent to ${email}.`,
+        tone: 'info',
+      })
+    } catch (err) {
+      setError(err.message || 'Unable to resend reset link.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const steps = [
+    {
+      num: '1. Email',
+      icon: viewMode === 'sent' ? Check : Mail,
+      state: viewMode === 'sent' ? 'done' : 'active',
+    },
+    {
+      num: '2. Verify Link',
+      icon: resetDone ? Check : Link2,
+      state: resetDone ? 'done' : viewMode === 'sent' ? 'active' : 'upcoming',
+    },
+    {
+      num: '3. New Password',
+      icon: resetDone ? Check : Lock,
+      state: resetDone ? 'done' : viewMode === 'sent' ? 'active' : 'upcoming',
+    },
+  ]
   return (
-    <div className="min-h-dvh flex flex-col justify-between bg-[var(--bg-main)] px-6 py-7 sm:px-10">
-      {/* Top Bar */}
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4">
-        <BrandLogo subtitle="Autonomous Meeting Intelligence" />
-        <Link to="/login" className="tn-btn-secondary text-xs">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Login</span>
-        </Link>
-      </header>
-
-      {/* Main Centered Content */}
-      <motion.main
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28 }}
-        className="mx-auto my-10 grid w-full max-w-5xl grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+    <div className="fp-page">
+      {/* Left Visual & Security Guarantees Column (Full-bleed 50%) */}
+      <motion.div
+        variants={heroStagger}
+        initial="hidden"
+        animate="visible"
+        className="fp-hero-panel"
       >
-        {/* Left Reset Card */}
-        <GlassCard accentTop className="lg:col-span-7 p-6 sm:p-8 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <StatusBadge tone="green" dot>
-              <span className="tn-font-mono">AUTH GATE // SSL-ENCRYPTED</span>
-            </StatusBadge>
-            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode('form')}
-                className={`rounded-md px-3 py-1 font-medium transition-colors ${
-                  viewMode === 'form'
-                    ? 'bg-[var(--color-purple)] text-white'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                Form
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('sent')}
-                className={`rounded-md px-3 py-1 font-medium transition-colors ${
-                  viewMode === 'sent'
-                    ? 'bg-[var(--color-purple)] text-white'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                Sent Preview
-              </button>
-            </div>
+        <motion.div variants={heroItem}>
+          <BrandLogo subtitle="Autonomous Meeting Intelligence" />
+        </motion.div>
+
+        <div className="fp-hero-content space-y-6">
+          <motion.div variants={heroItem}>
+            <SecurityShieldVisual />
+          </motion.div>
+
+          <div className="space-y-3.5">
+            <motion.span variants={heroItem} className="fp-badge">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--color-purple)]" />
+              Secure. Fast. Reliable.
+            </motion.span>
+
+            <motion.h1 variants={heroItem} className="fp-title">
+              Security you can{' '}
+              <span className="fp-title-gradient">
+                trust,
+              </span>
+              <br />
+              access you can{' '}
+              <span className="fp-title-gradient">
+                count on
+              </span>
+            </motion.h1>
+
+            <motion.p variants={heroItem} className="max-w-xl text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
+              We use enterprise-grade security and encrypted workflows to protect your data and
+              identity across all endpoints.
+            </motion.p>
           </div>
 
-          {viewMode === 'form' ? (
-            <>
-              <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] text-[var(--color-purple)]">
-                  <Shield className="h-5 w-5" />
-                </div>
-                <div>
-                  <StatusBadge tone="neutral">Single-Sign Recovery</StatusBadge>
-                  <h1 className="mt-2 text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
-                    Reset your password
-                  </h1>
-                </div>
-              </div>
+          <motion.div variants={cardGridStagger} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {SECURITY_CARDS.map((card) => {
+              const Icon = card.icon
+              return (
+                <motion.div key={card.title} variants={featureItem} whileHover={{ y: -3 }}>
+                  <GlassCard className="fp-security-card h-full space-y-2">
+                    <div className="fp-security-icon">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">{card.title}</div>
+                    <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                      {card.description}
+                    </p>
+                  </GlassCard>
+                </motion.div>
+              )
+            })}
+          </motion.div>
+        </div>
 
-              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                Enter the work email associated with your TalkNotes AI account, and we&apos;ll send
-                an encrypted reset link valid for 15 minutes.
-              </p>
+        <motion.p variants={heroItem} className="text-[11px] text-[var(--text-muted)]">
+          © 2026 TalkNotes AI Inc.
+        </motion.p>
+      </motion.div>
 
-              <form onSubmit={handleSubmit} noValidate className="space-y-4">
-                {error && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] px-3.5 py-2.5 text-xs text-[var(--color-error)]"
-                  >
-                    {error}
+      {/* Right Stepper + Reset Form Column (Full-bleed 50%) */}
+      <motion.div
+        variants={formCardReveal}
+        initial="hidden"
+        animate="visible"
+        className="tn-auth-grid fp-form-panel"
+      >
+        <div className="flex w-full justify-end">
+          <Link to="/login" className="tn-btn-secondary text-xs py-2 px-3.5 whitespace-nowrap">
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to sign in</span>
+          </Link>
+        </div>
+
+        <div className="fp-card-wrap space-y-4">
+            {/* Top 3-Step Visual Stepper */}
+            <div className="mx-auto flex max-w-sm items-center justify-between px-2 pb-2">
+              {steps.map((step, idx) => {
+                const Icon = step.icon
+                const isActive = step.state === 'active'
+                const isDone = step.state === 'done'
+                return (
+                  <div key={step.num} className="flex flex-1 items-center last:flex-none">
+                    <div className="flex flex-col items-center gap-1.5">
+                      <div
+                        className={`flex h-9 w-9 items-center justify-center rounded-full border transition-all ${
+                          isActive
+                            ? 'border-[var(--color-purple)] bg-gradient-to-br from-[#8b70ff] to-[#6f52f4] text-white shadow-[0_0_20px_rgba(145,119,255,0.5)]'
+                            : isDone
+                            ? 'border-[var(--color-green-border)] bg-[var(--color-green-muted)] text-[var(--color-green)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <span
+                        className={`text-[11px] font-medium whitespace-nowrap ${
+                          isActive
+                            ? 'text-[var(--text-primary)]'
+                            : isDone
+                            ? 'text-[var(--color-green)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {step.num}
+                      </span>
+                    </div>
+                    {idx < steps.length - 1 && (
+                      <div className="mx-2 mb-5 h-px flex-1 border-t border-dashed border-[var(--border-strong)]" />
+                    )}
                   </div>
-                )}
+                )
+              })}
+            </div>
 
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <label htmlFor="reset-email" className="text-xs font-medium text-[var(--text-primary)]">
-                      Work Email Address <span className="text-[var(--color-purple)]">*</span>
-                    </label>
-                    <span className="tn-font-mono text-[11px] text-[var(--text-muted)]">
-                      SSO Domain Match Enforced
-                    </span>
-                  </div>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                    <input
-                      id="reset-email"
-                      name="email"
-                      type="email"
-                      autoComplete="username"
-                      spellCheck={false}
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="tn-input pl-10"
-                      placeholder="alex.morgan@company.com"
-                    />
-                  </div>
-                  <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                    <Info className="h-3.5 w-3.5 text-[var(--color-purple)]" />
-                    Make sure this is the email you use to sign in to your team workspace.
-                  </p>
-                </div>
-
-                <button type="submit" disabled={loading} className="tn-btn-primary w-full py-3 text-sm">
-                  <span>{loading ? 'Encrypting Dispatch...' : 'Send Reset Link'}</span>
-                  <Send className="h-4 w-4" />
-                </button>
-              </form>
-            </>
-          ) : (
-            <div className="space-y-5 py-3">
-              <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[var(--color-green-border)] bg-[var(--color-green-muted)] text-[var(--color-green)]">
-                  <CheckCircle2 className="h-6 w-6" />
-                </div>
-                <div>
-                  <StatusBadge tone="green">Encrypted Dispatch Sent</StatusBadge>
-                  <h1 className="mt-2 text-2xl font-bold text-[var(--text-primary)]">
-                    Check your inbox
-                  </h1>
-                </div>
-              </div>
-              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                A zero-knowledge password recovery token has been issued for{' '}
-                <strong className="text-[var(--text-primary)]">{email || 'your account'}</strong>{' '}
-                (check backend server logs in development mode). Enter the token below to set a new password.
-              </p>
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] px-3.5 py-2.5 text-xs text-[var(--color-error)]"
+            {/* Reset Card with Top Floating Icon */}
+            <div className="relative pt-5">
+              <div className="absolute left-1/2 top-0 z-10 -translate-x-1/2">
+                <motion.div
+                  key={viewMode}
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.25 }}
+                  className={`fp-floating-icon ${
+                    viewMode === 'sent'
+                      ? 'bg-[var(--color-green)] text-slate-950'
+                      : 'bg-gradient-to-br from-[#8b70ff] to-[#6f52f4] text-white'
+                  }`}
                 >
-                  {error}
-                </div>
-              )}
-              {resetDone ? (
-                <div className="rounded-xl border border-[var(--color-green-border)] bg-[var(--color-green-muted)] p-4 text-xs text-[var(--color-green)]">
-                  Password reset complete. You may return to login now.
-                </div>
-              ) : (
-                <form onSubmit={handleCompleteReset} className="space-y-3">
-                  <input
-                    type="text"
-                    value={resetToken}
-                    onChange={(e) => setResetToken(e.target.value)}
-                    placeholder="Paste reset token"
-                    className="tn-input text-xs"
-                  />
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="New password (min 8 characters)"
-                    className="tn-input text-xs"
-                  />
-                  <button type="submit" disabled={loading} className="tn-btn-primary text-xs">
-                    {loading ? 'Updating Password...' : 'Confirm Password Reset'}
-                  </button>
-                </form>
-              )}
-              <div className="flex flex-wrap gap-3">
-                <button type="button" onClick={() => setViewMode('form')} className="tn-btn-secondary">
-                  Try another email
-                </button>
-                <Link to="/login" className="tn-btn-secondary">
-                  Return to Login
-                </Link>
+                  {viewMode === 'sent' ? <CheckCircle2 className="h-5 w-5" /> : <Mail className="h-5 w-5" />}
+                </motion.div>
               </div>
-            </div>
-          )}
 
-          <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--text-muted)]">
-            <Link to="/login" className="hover:text-[var(--text-primary)]">
-              ◀ Return to sign in
-            </Link>
-            <span className="tn-font-mono text-[11px]">TalkNotes Core v2.14 • Zero-Knowledge</span>
+              <GlassCard accentTop className="fp-card px-6 pb-6 pt-9 sm:px-7 sm:pb-7 space-y-5">
+                <AnimatePresence mode="wait">
+                  {viewMode === 'form' ? (
+                    <motion.div key="form" {...viewSwitchMotion} className="space-y-5">
+                      <div className="text-center space-y-1.5">
+                        <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                          Reset your password
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                          Enter your work email and we&apos;ll send you a secure reset link.
+                        </p>
+                      </div>
+
+                      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                        <AnimatePresence mode="wait">
+                          {error && (
+                            <motion.div
+                              key={error}
+                              {...errorBannerMotion}
+                              role="alert"
+                              className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] px-3.5 py-2.5 text-xs text-[var(--color-error)]"
+                            >
+                              {error}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                      <div>
+                        <label
+                          htmlFor="reset-email"
+                          className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1.5"
+                        >
+                          Work Email Address
+                        </label>
+                        <div className="relative">
+                          <Mail
+                            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="reset-email"
+                            name="email"
+                            type="email"
+                            autoComplete="username"
+                            spellCheck={false}
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            onBlur={() => setTouched(true)}
+                            aria-invalid={Boolean(emailError)}
+                            className="tn-input pl-10"
+                            placeholder="name@company.com"
+                          />
+                        </div>
+                        {emailError && <p className="mt-1.5 text-xs text-[var(--color-error)]">{emailError}</p>}
+                      </div>
+
+                      {/* Two Info Cards */}
+                      <div className="space-y-2.5">
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)]/90 p-3 flex items-start gap-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-cyan)]/25 bg-[var(--color-cyan-muted)] text-[var(--color-cyan)]">
+                            <ShieldCheck className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-semibold text-[var(--text-primary)]">
+                              Secure &amp; Encrypted
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[var(--text-muted)] leading-snug">
+                              Your reset link will expire in 15 minutes for security reasons.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)]/90 p-3 flex items-start gap-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] text-[var(--color-purple)]">
+                            <Send className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-semibold text-[var(--text-primary)]">
+                              Check your inbox
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[var(--text-muted)] leading-snug">
+                              Don&apos;t forget to check your spam or promotions folder.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                        <motion.button
+                          type="submit"
+                          disabled={loading}
+                          whileHover={{ y: -1 }}
+                          whileTap={{ scale: 0.985 }}
+                          className="tn-btn-primary w-full py-3 text-sm"
+                        >
+                          <span>{loading ? 'Sending Reset Link...' : 'Send Reset Link'}</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </motion.button>
+                      </form>
+                    </motion.div>
+                  ) : (
+                    <motion.div key="sent" {...viewSwitchMotion} className="space-y-4 text-center">
+                      <div className="space-y-1.5">
+                        <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                          Check your inbox
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                          We sent an encrypted recovery link to{' '}
+                          <strong className="text-[var(--text-primary)]">{email}</strong>. It expires in{' '}
+                          <span className="font-medium text-[var(--color-green)]">15 minutes</span>.
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-3.5 text-left text-xs text-[var(--text-secondary)] space-y-1.5">
+                        <div className="flex justify-between gap-2">
+                          <span>Verification Hash</span>
+                          <span className="tn-font-mono text-[var(--text-primary)]">SHA256: 9f4c...b12e</span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span>Active Sessions</span>
+                          <span className="text-[var(--color-warning)]">Pending revocation upon reset</span>
+                        </div>
+                      </div>
+
+                      {error && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] px-3.5 py-2.5 text-left text-xs text-[var(--color-error)]"
+                        >
+                          {error}
+                        </div>
+                      )}
+
+                      {resetDone ? (
+                        <div className="rounded-xl border border-[var(--color-green-border)] bg-[var(--color-green-muted)] p-3.5 text-xs text-[var(--color-green)]">
+                          Password reset complete. You may return to sign in now.
+                        </div>
+                      ) : (
+                        <form onSubmit={handleCompleteReset} className="space-y-2.5 text-left">
+                          <input
+                            type="text"
+                            value={resetToken}
+                            onChange={(e) => setResetToken(e.target.value)}
+                            placeholder="Paste reset token"
+                            className="tn-input text-xs"
+                          />
+                          <input
+                            type="password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="New password (min 8 characters)"
+                            className="tn-input text-xs"
+                          />
+                          <button type="submit" disabled={loading} className="tn-btn-primary w-full text-xs">
+                            {loading ? 'Updating Password...' : 'Confirm Password Reset'}
+                          </button>
+                        </form>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                        <button type="button" onClick={handleResend} disabled={loading} className="tn-btn-secondary text-xs">
+                          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                          <span>Resend link</span>
+                        </button>
+                        <button type="button" onClick={() => setViewMode('form')} className="tn-btn-secondary text-xs">
+                          Try another email
+                        </button>
+                        <Link to="/login" className="tn-btn-primary text-xs">
+                          <span>Return to Sign in</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </GlassCard>
+            </div>
           </div>
-        </GlassCard>
 
-        {/* Right Session Protection Column */}
-        <div className="lg:col-span-5 space-y-5">
-          <GlassCard className="p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                <span className="h-2 w-2 rounded-full bg-[var(--color-green)]" />
-                Session Protection Agent
-              </span>
-              <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] px-2 py-0.5 tn-font-mono text-[10px] text-[var(--text-muted)]">
-                NODE-09A ACTIVE
-              </span>
-            </div>
-
-            <div className="flex h-12 items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] px-4">
-              {PROTECTION_BARS.map((bar, i) => (
-                <span
-                  key={i}
-                  style={{ height: `${bar.h}%`, backgroundColor: bar.color, animationDelay: `${i * 0.08}s` }}
-                  className="w-1.5 rounded-full tn-eq-bar"
-                />
-              ))}
-            </div>
-
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Resetting your credentials initiates end-to-end cryptographic revocation across active
-              team endpoints:
-            </p>
-
-            <div className="space-y-2.5">
-              <GlassCard secondary className="p-3 flex items-start gap-3">
-                <Lock className="h-4 w-4 text-[var(--color-green)] mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Zero-Knowledge Credential Vault
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    AES-256 encrypted multi-speaker transcripts
-                  </div>
-                </div>
-              </GlassCard>
-
-              <GlassCard secondary className="p-3 flex items-start gap-3">
-                <KeyRound className="h-4 w-4 text-[var(--color-purple)] mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    SSO Domain Match Enforced
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Authorized workspace domain validation
-                  </div>
-                </div>
-              </GlassCard>
-
-              <GlassCard secondary className="p-3 flex items-start gap-3">
-                <MonitorX className="h-4 w-4 text-[var(--color-cyan)] mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Instant Session Termination
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Revokes all active meeting audio sessions
-                  </div>
-                </div>
-              </GlassCard>
-            </div>
-          </GlassCard>
-
-          <GlassCard className="p-5 space-y-3">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--color-cyan)]">
-                <Headphones className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">Need IT Support?</h2>
-                <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-                  If firewalls intercept authorization dispatches, contact your IT support team at{' '}
-                  <a href="mailto:auth@talknotes.ai" className="text-[var(--color-purple)] hover:underline">
-                    auth@talknotes.ai
-                  </a>
-                  .
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)] text-xs">
-              <span className="tn-font-mono text-[11px] text-[var(--text-muted)]">
-                SLA Response &lt; 5 mins
-              </span>
-              <a
-                href="mailto:auth@talknotes.ai"
-                className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)] hover:text-[var(--color-purple)]"
-              >
-                <span>Contact IT Support</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </a>
-            </div>
-          </GlassCard>
-        </div>
-      </motion.main>
-
-      {/* Footer */}
-      <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4 text-[11px] text-[var(--text-muted)]">
-        <div className="flex flex-wrap items-center gap-4">
-          <span>© 2025 TalkNotes AI Inc.</span>
-          <span className="inline-flex items-center gap-1 text-[var(--color-green)]">
-            <CheckCircle2 className="h-3 w-3" /> SOC2 Type II Certified
-          </span>
-          <span>256-bit SSL Encrypted</span>
-          <span>Privacy Policy</span>
-        </div>
-        <StatusBadge tone="green" dot>
-          All Systems Operational
-        </StatusBadge>
-      </footer>
+        <p className="w-full text-right text-[11px] text-[var(--text-muted)]">
+          SOC 2 Type II Certified • 256-bit SSL Encrypted
+        </p>
+      </motion.div>
     </div>
   )
 }
