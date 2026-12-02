@@ -98,9 +98,12 @@ export function AssistantPage() {
 
     try {
       const reply = await assistantService.query({
+        userId: user?.id || 'usr_alex_01',
+        userName: user?.name || null,
         question: text,
         scope,
         meeting: scopedMeeting,
+        meetings,
       })
       setSessions((prev) =>
         prev.map((s) =>
@@ -383,10 +386,16 @@ export function AssistantPage() {
                         </span>
                         <span
                           className={`tn-font-mono text-[11px] ${
-                            isUncertain ? 'text-[var(--color-warning)]' : 'text-[var(--color-green)]'
+                            isUncertain
+                              ? 'text-[var(--color-warning)]'
+                              : msg.status === 'conversational'
+                              ? 'text-[var(--color-cyan)]'
+                              : 'text-[var(--color-green)]'
                           }`}
                         >
-                          • Confidence {msg.confidence}
+                          {msg.status === 'conversational'
+                            ? '• Assistant'
+                            : `• Confidence ${msg.confidence}`}
                         </span>
                       </div>
                       <CopyButton text={msg.text} iconOnly label="Copy AI answer" />
@@ -509,7 +518,7 @@ export function AssistantPage() {
                     <Paperclip className="h-3.5 w-3.5" />
                   </button>
                   <StatusBadge tone="green" dot>
-                    Whisper v3 + Claude 3.5 Sonnet RAG
+                    Gemini 2.5 Flash RAG
                   </StatusBadge>
                 </div>
 
@@ -603,7 +612,7 @@ export function AssistantPage() {
             <div className="rounded-xl border border-[var(--color-purple-border)] bg-[var(--bg-card-secondary)] p-3 text-xs leading-relaxed text-[var(--text-secondary)] space-y-2">
               <p>
                 <strong className="text-[var(--color-purple)]">
-                  [{selectedCitation?.timestamp || '39:50'}] David:
+                  [{selectedCitation?.timestamp || '39:50'}] {selectedCitation?.speaker || 'David S.'}:
                 </strong>{' '}
                 {selectedCitation?.quote ||
                   '"Let\'s lock in the $45k pool for H100 inference instances right now."'}

@@ -16,7 +16,8 @@ import { CopyButton } from '../../components/common/CopyButton'
 import { GlassCard } from '../../components/common/GlassCard'
 import { SpeakerAvatar } from '../../components/common/SpeakerAvatar'
 import { StatusBadge } from '../../components/common/StatusBadge'
-import { useMeetings, useToast } from '../../hooks/useAppState'
+import { useAuth, useMeetings, useToast } from '../../hooks/useAppState'
+import { assistantService } from '../../services/assistantService'
 
 const VOICE_EQ = [32, 65, 48, 82, 54, 92, 68, 76, 44, 88, 72, 95, 64, 52, 84, 60, 46, 78, 56, 38]
 
@@ -53,23 +54,69 @@ const INITIAL_VOICE_STREAM = [
 ]
 
 export function VoicePage() {
+  const { user } = useAuth()
   const { meetings } = useMeetings()
   const { addToast } = useToast()
   const navigate = useNavigate()
 
   const [selectedMeetingId, setSelectedMeetingId] = useState(meetings[0]?.id || 'rec_8f99d10')
-  const [voiceState, setVoiceState] = useState('Speaking') // 'Ready' | 'Listening' | 'Thinking' | 'Speaking'
+  const [voiceState, setVoiceState] = useState('Ready') // 'Ready' | 'Listening' | 'Thinking' | 'Speaking'
   const [stream, setStream] = useState(INITIAL_VOICE_STREAM)
   const [audioOutput, setAudioOutput] = useState('AirPods Pro (Spatial)')
   const [speed, setSpeed] = useState('1.0x')
-  const [sessionSeconds, setSessionSeconds] = useState(522) // 08:42
+  const [sessionSeconds, setSessionSeconds] = useState(0)
+  const [lastLatency, setLastLatency] = useState('--')
   const [micPermissionMsg, setMicPermissionMsg] = useState('')
-  const recognitionRef = useRef(null)
+  const [latestCitation, setLatestCitation] = useState(null)
+
+  const mediaRecorderRef = useRef(null)
+  const mediaStreamRef = useRef(null)
+  const audioChunksRef = useRef([])
+  const audioPlayerRef = useRef(null)
+
+  const userId = user?.id || 'usr_alex_01'
+  const userName = user?.name || 'Alex Morgan'
+  const selectedMeeting = meetings.find((m) => m.id === selectedMeetingId) || null
 
   useEffect(() => {
     const id = setInterval(() => setSessionSeconds((s) => s + 1), 1000)
     return () => clearInterval(id)
   }, [])
+
+  const stopMediaTracks = () => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop())
+      mediaStreamRef.current = null
+    }
+  }
+
+  const stopAudioPlayback = () => {
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause()
+      audioPlayerRef.current.currentTime = 0
+      audioPlayerRef.current = null
+    }
+    setVoiceState((prev) => (prev === 'Speaking' ? 'Ready' : prev))
+  }
+
+  useEffect(() => {
+    return () => {
+      if (mediaRecorderRef.current?.state === 'recording') {
+        mediaRecorderRef.current.stop()
+      }
+      stopMediaTracks()
+      if (audioPlayerRef.current) {
+        audioPlayerRef.current.pause()
+        audioPlayerRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.playbackRate = parseFloat(speed) || 1.0
+    }
+  }, [speed])
 
   const formatDuration = (sec) => {
     const m = Math.floor(sec / 60)
@@ -77,79 +124,217 @@ export function VoicePage() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
   }
 
-  const triggerSimulatedReply = (spokenText) => {
+  const playResponseAudio = async (audioUrl) => {
+    if (!audioUrl) {
+      setVoiceState('Ready')
+      return
+    }
+    stopAudioPlayback()
+    const audio = new Audio(audioUrl)
+    audio.playbackRate = parseFloat(speed) || 1.0
+    audioPlayerRef.current = audio
+    audio.onended = () => {
+      audioPlayerRef.current = null
+      setVoiceState('Ready')
+    }
+    audio.onerror = () => {
+      audioPlayerRef.current = null
+      setVoiceState('Ready')
+    }
+    try {
+      setVoiceState('Speaking')
+      await audio.play()
+    } catch {
+      setVoiceState('Ready')
+      addToast({
+        title: 'Audio playback blocked',
+        description: 'Click play or allow browser audio playback to hear the spoken answer.',
+        tone: 'info',
+      })
+    }
+  }
+
+  const sendAudioBlobToBackend = async (audioBlob, filename) => {
     setVoiceState('Thinking')
+    const startedAt = performance.now()
+
+    try {
+      const res = await assistantService.voiceQuery({
+        userId,
+        userName,
+        audioBlob,
+        filename,
+        meetingId: selectedMeetingId === 'all' ? null : selectedMeetingId,
+        meeting: selectedMeeting,
+        meetings,
+      })
+
+      const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(2)
+      setLastLatency(`${elapsedSec}s`)
+
+      const primaryCitation = res.citations?.[0] || null
+      if (primaryCitation) {
+        setLatestCitation({
+          meetingId: selectedMeetingId === 'all' ? meetings[0]?.id : selectedMeetingId,
+          ...primaryCitation,
+        })
+      }
+
+      setStream((prev) => [
+        ...prev,
+        {
+          id: `vs-u-${Date.now()}`,
+          role: 'user',
+          speaker: `${userName} (Voice Input)`,
+          liveLabel: 'Gemini STT',
+          text: `"${res.transcribedQuestion}"`,
+        },
+        {
+          id: `vs-ai-${Date.now()}`,
+          role: 'ai',
+          speaker: 'TalkNotes Voice',
+          latency: `Answered in ${elapsedSec}s`,
+          text: `"${res.answer}"`,
+          citation: primaryCitation
+            ? `[${primaryCitation.timestamp} ${primaryCitation.speaker} • ${primaryCitation.meetingTitle}]`
+            : null,
+        },
+      ])
+
+      await playResponseAudio(res.audioUrl)
+    } catch (err) {
+      setVoiceState('Ready')
+      addToast({
+        title: 'Voice query failed',
+        description: err?.message || 'Could not reach backend /chat/voice.',
+        tone: 'error',
+      })
+    }
+  }
+
+  const handleSuggestedPrompt = async (spokenText) => {
+    if (voiceState === 'Thinking' || voiceState === 'Listening') return
+    stopAudioPlayback()
+    setVoiceState('Thinking')
+    const startedAt = performance.now()
+
     setStream((prev) => [
       ...prev,
       {
         id: `vs-${Date.now()}`,
         role: 'user',
-        speaker: 'Alex Morgan (Voice Input)',
-        liveLabel: 'Live STT',
+        speaker: `${userName} (Quick Prompt)`,
+        liveLabel: 'Text Query',
         text: `"${spokenText}"`,
       },
     ])
 
-    setTimeout(() => {
-      setVoiceState('Speaking')
+    try {
+      const reply = await assistantService.query({
+        userId,
+        userName,
+        question: spokenText,
+        scope: selectedMeetingId === 'all' ? 'all' : 'this',
+        meeting: selectedMeeting,
+        meetings,
+      })
+
+      const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(2)
+      setLastLatency(`${elapsedSec}s`)
+
+      if (reply.citation) {
+        setLatestCitation({
+          meetingId: selectedMeetingId === 'all' ? meetings[0]?.id : selectedMeetingId,
+          ...reply.citation,
+        })
+      }
+
       setStream((prev) => [
         ...prev,
         {
           id: `vs-ai-${Date.now()}`,
           role: 'ai',
           speaker: 'TalkNotes Voice',
-          latency: 'Answered in 0.9s',
-          text: `"Confirmed from Q3 Product Roadmap: Sarah Lin owns the SOC2 sanitization timeline targeted for Oct 28, with zero-retention defaults enabled on all enterprise enclaves."`,
-          citation: '[28:10 Sarah L. • Enterprise Sec]',
+          latency: `Answered in ${elapsedSec}s`,
+          text: `"${reply.text}"`,
+          citation: reply.citation
+            ? `[${reply.citation.timestamp} ${reply.citation.speaker} • ${reply.citation.meetingTitle}]`
+            : null,
         },
       ])
-    }, 950)
+    } catch (err) {
+      addToast({
+        title: 'Query failed',
+        description: err?.message || 'Could not reach backend /chat/text.',
+        tone: 'error',
+      })
+    } finally {
+      setVoiceState('Ready')
+    }
   }
 
   const handleMicToggle = async () => {
+    if (voiceState === 'Thinking') return
+
     if (voiceState === 'Listening') {
-      recognitionRef.current?.stop?.()
-      setVoiceState('Ready')
+      if (mediaRecorderRef.current?.state === 'recording') {
+        mediaRecorderRef.current.stop()
+      } else {
+        stopMediaTracks()
+        setVoiceState('Ready')
+      }
       return
     }
 
+    stopAudioPlayback()
     setMicPermissionMsg('')
-    // Request browser microphone gracefully where available
-    if (navigator.mediaDevices?.getUserMedia) {
-      try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true })
-        mediaStream.getTracks().forEach((t) => t.stop())
-      } catch {
-        setMicPermissionMsg('Microphone permission not granted — running simulated voice query.')
-      }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setMicPermissionMsg('Microphone recording is not supported in this browser.')
+      return
     }
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (SpeechRecognition) {
-      try {
-        const recognition = new SpeechRecognition()
-        recognition.lang = 'en-US'
-        recognition.interimResults = false
-        recognition.onresult = (event) => {
-          const transcript = event.results?.[0]?.[0]?.transcript
-          if (transcript) triggerSimulatedReply(transcript)
-        }
-        recognition.onerror = () => {
-          triggerSimulatedReply('Who owns the SOC2 sanitization timeline?')
-        }
-        recognitionRef.current = recognition
-        setVoiceState('Listening')
-        recognition.start()
-        return
-      } catch {
-        // Fall through to simulated listening
-      }
-    }
+    try {
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      mediaStreamRef.current = mediaStream
+      audioChunksRef.current = []
 
-    setVoiceState('Listening')
-    setTimeout(() => {
-      triggerSimulatedReply('Who owns the SOC2 sanitization timeline?')
-    }, 1500)
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || ''
+      const recorder = mimeType
+        ? new MediaRecorder(mediaStream, { mimeType })
+        : new MediaRecorder(mediaStream)
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data)
+        }
+      }
+
+      recorder.onstop = () => {
+        stopMediaTracks()
+        const recordedType = recorder.mimeType || 'audio/webm'
+        const ext = recordedType.includes('ogg') ? 'ogg' : 'webm'
+        const blob = new Blob(audioChunksRef.current, { type: recordedType })
+        audioChunksRef.current = []
+
+        if (blob.size === 0) {
+          setVoiceState('Ready')
+          addToast({ title: 'No audio captured', description: 'Please speak into the microphone and try again.', tone: 'info' })
+          return
+        }
+
+        sendAudioBlobToBackend(blob, `voice_query.${ext}`)
+      }
+
+      mediaRecorderRef.current = recorder
+      recorder.start()
+      setVoiceState('Listening')
+    } catch {
+      stopMediaTracks()
+      setVoiceState('Ready')
+      setMicPermissionMsg('Microphone permission denied or unavailable. Please allow mic access in your browser.')
+    }
   }
 
   const cycleSpeed = () => {
@@ -159,11 +344,11 @@ export function VoicePage() {
 
   const stateDescription =
     voiceState === 'Listening'
-      ? 'Listening to Microphone (Dual-Mic Beamforming Active)'
+      ? 'Listening to Microphone — click mic again to send'
       : voiceState === 'Thinking'
-      ? 'Thinking (Retrieving grounded audio vector chunks...)'
+      ? 'Transcribing & Retrieving grounded answer via Gemini...'
       : voiceState === 'Speaking'
-      ? "Speaking Answer (Synthesizing output via Neural HD • Voice 'Echo-7')"
+      ? 'Speaking Answer via Edge-TTS Neural Voice'
       : 'Ready for Hands-Free Voice Query'
 
   return (
@@ -175,10 +360,10 @@ export function VoicePage() {
             <span className="tn-font-mono">VOICE INTELLIGENCE SESSION</span>
           </StatusBadge>
           <span className="text-[var(--text-muted)]">
-            Live Latency: <strong className="text-[var(--color-green)]">299ms</strong>
+            Live Latency: <strong className="text-[var(--color-green)]">{lastLatency}</strong>
           </span>
           <span className="hidden md:inline text-[var(--text-muted)]">
-            Model: <strong className="text-[var(--text-primary)]">Whisper Neural Stream v3</strong>
+            Model: <strong className="text-[var(--text-primary)]">Gemini 2.5 Flash + Edge-TTS</strong>
           </span>
         </div>
 
@@ -209,6 +394,7 @@ export function VoicePage() {
                 aria-label="Selected meeting context"
                 className="bg-transparent font-semibold text-[var(--text-primary)] focus:outline-none"
               >
+                <option value="all">All Meetings ({meetings.length})</option>
                 {meetings.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.title}
@@ -371,7 +557,7 @@ export function VoicePage() {
                   <button
                     key={q}
                     type="button"
-                    onClick={() => triggerSimulatedReply(q)}
+                    onClick={() => handleSuggestedPrompt(q)}
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--color-purple-border)] hover:text-[var(--text-primary)]"
                   >
                     &ldquo;{q}&rdquo;
@@ -398,7 +584,14 @@ export function VoicePage() {
             </div>
             <button
               type="button"
-              onClick={() => navigate(`/meetings/${selectedMeetingId}?t=1690`)}
+              onClick={() =>
+                navigate(
+                  `/meetings/${
+                    latestCitation?.meetingId ||
+                    (selectedMeetingId === 'all' ? meetings[0]?.id : selectedMeetingId)
+                  }?t=${latestCitation?.seconds || 1690}`
+                )
+              }
               className="tn-btn-secondary text-[11px] py-1 px-2.5 shrink-0"
             >
               <ExternalLink className="h-3 w-3" />
@@ -468,7 +661,7 @@ export function VoicePage() {
 
           <button
             type="button"
-            onClick={() => setVoiceState('Ready')}
+            onClick={stopAudioPlayback}
             className="tn-btn-secondary text-xs py-2"
           >
             <Square className="h-3.5 w-3.5 text-[var(--color-error)] fill-current" />
