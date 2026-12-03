@@ -7,7 +7,7 @@ from app.ai.schemas.ai_output import (
     DecisionsAIOutput,
     SummaryAIOutput,
 )
-from app.ai.whisper import TranscribedSegment
+from app.ai.stt import TranscribedSegment
 from app.models.meeting import Meeting
 from app.services.action_item_service import extract_action_items
 from app.services.decision_service import extract_decisions

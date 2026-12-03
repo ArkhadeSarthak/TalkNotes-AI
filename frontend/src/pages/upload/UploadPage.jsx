@@ -8,12 +8,17 @@ import { useMeetings, useToast } from '../../hooks/useAppState'
 import { meetingsService } from '../../services/meetingsService'
 
 const STAGE_ORDER = [
-  { key: 'queued', title: '1. Queuing audio payload', detail: 'Audio validated & saved to private storage' },
-  { key: 'transcribing', title: '2. FFmpeg & Faster-Whisper STT', detail: 'Converting to 16kHz WAV & extracting timestamped segments' },
-  { key: 'summarizing', title: '3. Generating 5-line summary', detail: 'Ollama local LLM executive synthesis' },
+  { key: 'queued', title: '1. Audio validation & metadata', detail: 'File validated, stored, and audio metadata extracted' },
+  {
+    key: 'transcribing',
+    aliases: ['preparing_audio', 'transcribing_groq'],
+    title: '2. Groq Whisper Large V3 Turbo STT',
+    detail: 'Extracting timestamped segments directly from audio (chunked if >24 MiB)',
+  },
+  { key: 'summarizing', title: '3. Generating 5-line summary', detail: 'Gemini LLM executive synthesis' },
   { key: 'extracting_actions', title: '4. Extracting action items', detail: 'Identifying tasks, owners, and due dates' },
   { key: 'extracting_decisions', title: '5. Extracting verified decisions', detail: 'Linking decisions to transcript segment IDs' },
-  { key: 'indexing_embeddings', title: '6. Indexing ChromaDB vectors', detail: 'Generating SentenceTransformer embeddings for RAG' },
+  { key: 'indexing_embeddings', title: '6. Indexing vector embeddings', detail: 'Generating SentenceTransformer embeddings for RAG search' },
 ]
 
 function buildStagesFromJob(job, uploadProgress) {
@@ -41,7 +46,9 @@ function buildStagesFromJob(job, uploadProgress) {
 
   const activeIdx = Math.max(
     0,
-    STAGE_ORDER.findIndex((s) => s.key === job.current_stage)
+    STAGE_ORDER.findIndex(
+      (s) => s.key === job.current_stage || (s.aliases && s.aliases.includes(job.current_stage))
+    )
   )
 
   return STAGE_ORDER.map((s, idx) => {
@@ -127,8 +134,8 @@ export function UploadPage() {
   const handleFilePick = (file) => {
     if (!file) return
     const ext = file.name.split('.').pop()?.toLowerCase()
-    if (!['mp3', 'wav', 'm4a'].includes(ext || '')) {
-      setUploadError('Unsupported audio format. Allowed formats: MP3, WAV, M4A.')
+    if (!['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(ext || '')) {
+      setUploadError('Unsupported audio format. Allowed formats: MP3, WAV, M4A, OGG, FLAC.')
       return
     }
     setUploadError('')
@@ -191,13 +198,13 @@ export function UploadPage() {
             Upload Meeting Audio
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)] max-w-2xl">
-            Upload MP3, WAV, or M4A recordings to PostgreSQL + Celery for Faster-Whisper transcription,
-            Ollama synthesis, and ChromaDB RAG indexing.
+            Upload MP3, WAV, M4A, OGG, or FLAC recordings to PostgreSQL for Groq Whisper Large V3 Turbo
+            transcription, Gemini synthesis, and Qdrant RAG indexing.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge tone="cyan">Faster-Whisper + FFmpeg</StatusBadge>
+          <StatusBadge tone="cyan">Groq Whisper Large V3 Turbo</StatusBadge>
           <StatusBadge tone="green">
             <Shield className="h-3 w-3" /> Private Storage
           </StatusBadge>
@@ -208,7 +215,7 @@ export function UploadPage() {
       <input
         ref={inputRef}
         type="file"
-        accept=".mp3,.wav,.m4a,audio/*"
+        accept=".mp3,.wav,.m4a,.ogg,.flac,audio/*"
         className="sr-only"
         onChange={(e) => handleFilePick(e.target.files?.[0])}
       />
@@ -245,7 +252,7 @@ export function UploadPage() {
             Drop meeting audio file here to start ingestion
           </h2>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Supported formats: MP3, WAV, M4A • Maximum file size 100 MB
+            Supported formats: MP3, WAV, M4A, OGG, FLAC • Maximum file size 100 MB
           </p>
           <button
             type="button"

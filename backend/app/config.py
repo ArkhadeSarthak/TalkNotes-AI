@@ -32,30 +32,39 @@ class Settings(BaseSettings):
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
     CELERY_TASK_ALWAYS_EAGER: bool = False
 
+    # LLM configuration (gemini | ollama)
+    LLM_PROVIDER: str = "gemini"
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
+    GEMINI_TIMEOUT_SECONDS: int = 120
+
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5"
     OLLAMA_TIMEOUT_SECONDS: int = 120
 
-    # STT configuration (inworld | faster_whisper)
-    STT_PROVIDER: str = "inworld"
-    INWORLD_API_KEY: str = ""
-    INWORLD_STT_URL: str = "https://api.inworld.ai/stt/v1/transcribe"
-    INWORLD_STT_MODEL_ID: str = "inworld/inworld-stt-1"
+    # STT configuration (Groq Whisper Large V3 Turbo)
+    STT_PROVIDER: str = "groq"
+    GROQ_API_KEY: str = ""
+    GROQ_STT_URL: str = "https://api.groq.com/openai/v1/audio/transcriptions"
+    GROQ_STT_MODEL: str = "whisper-large-v3-turbo"
+    GROQ_STT_MAX_BYTES: int = 24 * 1024 * 1024  # Safe cap under Groq 25 MB upload limit
+    GROQ_STT_CHUNK_TARGET_BYTES: int = 18 * 1024 * 1024
 
-    WHISPER_MODEL_SIZE: str = "base"
-    WHISPER_DEVICE: str = "cpu"
-    WHISPER_COMPUTE_TYPE: str = "int8"
-
-    # TTS configuration (inworld | piper)
-    TTS_PROVIDER: str = "inworld"
-    INWORLD_TTS_URL: str = "https://api.inworld.ai/tts/v1/voice:stream"
-    INWORLD_TTS_VOICE_ID: str = "Anjali"
-    INWORLD_TTS_MODEL_ID: str = "inworld-tts-2"
-
-    PIPER_BIN_PATH: str = "piper"
-    PIPER_MODEL_PATH: str = ""
+    # TTS configuration (Cartesia Sonic)
+    TTS_PROVIDER: str = "cartesia"
+    CARTESIA_API_KEY: str = ""
+    CARTESIA_VOICE_ID: str = "3945925b-9143-4b7d-9ab5-cc4878001106"
+    CARTESIA_MODEL_ID: str = "sonic-3.6"
+    CARTESIA_BASE_URL: str = "https://api.cartesia.ai"
+    CARTESIA_API_VERSION: str = "2025-04-16"
 
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
+    VECTOR_DB_PROVIDER: str = "qdrant"
+    QDRANT_URL: str = ""
+    QDRANT_API_KEY: str = ""
+    QDRANT_COLLECTION_NAME: str = "meeting_transcript_embeddings"
+    QDRANT_VECTOR_SIZE: int = 384
     CHROMA_PERSIST_DIRECTORY: str = "./chroma_data"
     CHROMA_COLLECTION_NAME: str = "meeting_transcript_embeddings"
 
@@ -73,6 +82,28 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:5173"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def groq_configured(self) -> bool:
+        return bool(self.GROQ_API_KEY.strip() and self.GROQ_STT_MODEL.strip())
+
+    @property
+    def cartesia_configured(self) -> bool:
+        return bool(self.CARTESIA_API_KEY.strip() and self.CARTESIA_VOICE_ID.strip())
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.GEMINI_API_KEY.strip() and self.GEMINI_MODEL.strip())
+
+    @property
+    def active_llm_model(self) -> str:
+        if self.LLM_PROVIDER.strip().lower() == "gemini":
+            return self.GEMINI_MODEL.strip() or "gemini-4-hydrogen"
+        return self.OLLAMA_MODEL
+
+    @property
+    def qdrant_configured(self) -> bool:
+        return bool(self.QDRANT_URL.strip() and self.QDRANT_API_KEY.strip())
 
     @property
     def cloudinary_configured(self) -> bool:

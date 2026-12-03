@@ -10,7 +10,9 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
+  Volume2,
 } from 'lucide-react'
 import { AudioWaveform } from '../../components/audio/AudioWaveform'
 import { CopyButton } from '../../components/common/CopyButton'
@@ -19,6 +21,7 @@ import { SpeakerAvatar } from '../../components/common/SpeakerAvatar'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useAuth, useMeetings, useToast } from '../../hooks/useAppState'
 import { assistantService } from '../../services/assistantService'
+import { voiceService } from '../../services/voiceService'
 
 export function AssistantPage() {
   const { user } = useAuth()
@@ -39,6 +42,8 @@ export function AssistantPage() {
   const [loadingSessions, setLoadingSessions] = useState(true)
   const [inspectorPlaying, setInspectorPlaying] = useState(false)
   const [selectedCitation, setSelectedCitation] = useState(null)
+  const [speakingMsgId, setSpeakingMsgId] = useState(null)
+  const audioRef = useRef(null)
   const lastCompositionEndAtRef = useRef(null)
 
   const loadSessions = useCallback(async () => {
@@ -176,8 +181,29 @@ export function AssistantPage() {
     }
   }
 
+  const handleSpeakMessage = async (msg) => {
+    if (speakingMsgId === msg.id && audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current.currentTime = 0
+      setSpeakingMsgId(null)
+      return
+    }
+    try {
+      const blobUrl = await voiceService.streamAudioBlobUrl(msg.text)
+      if (audioRef.current) {
+        audioRef.current.src = blobUrl
+        setSpeakingMsgId(msg.id)
+        await audioRef.current.play()
+      }
+    } catch (err) {
+      setSpeakingMsgId(null)
+      addToast({ title: 'Cartesia TTS playback failed', description: err.message, tone: 'error' })
+    }
+  }
+
   return (
     <div className="space-y-4">
+      <audio ref={audioRef} onEnded={() => setSpeakingMsgId(null)} className="hidden" />
       <GlassCard secondary className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <StatusBadge tone="green" dot>
@@ -371,7 +397,22 @@ export function AssistantPage() {
                           • Verified Grounded
                         </span>
                       </div>
-                      <CopyButton text={msg.text} iconOnly label="Copy AI answer" />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSpeakMessage(msg)}
+                          title={speakingMsgId === msg.id ? 'Stop speaking' : 'Listen via Cartesia TTS'}
+                          aria-label={speakingMsgId === msg.id ? 'Stop speaking' : 'Listen via Cartesia TTS'}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--color-purple)]"
+                        >
+                          {speakingMsgId === msg.id ? (
+                            <Square className="h-3.5 w-3.5 text-[var(--color-error)]" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <CopyButton text={msg.text} iconOnly label="Copy AI answer" />
+                      </div>
                     </div>
 
                     <p className="text-xs sm:text-sm leading-relaxed text-[var(--text-primary)]">

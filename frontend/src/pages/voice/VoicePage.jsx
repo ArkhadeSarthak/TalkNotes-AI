@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   AudioLines,
@@ -16,6 +16,13 @@ import { useMeetings, useToast } from '../../hooks/useAppState'
 import { formatSeconds } from '../../services/meetingsService'
 import { voiceService } from '../../services/voiceService'
 
+const FALLBACK_VOICES = [
+  { voice_id: '3945925b-9143-4b7d-9ab5-cc4878001106', name: 'Max (Sonic 3.6)' },
+  { voice_id: '87bc56aa-ab01-4baa-9071-77d497064686', name: 'Jordan' },
+  { voice_id: '16a4052e-1f11-47ac-95f5-9330bee062f9', name: 'Courtney' },
+  { voice_id: '81cd8d19-45e7-47b2-ad0e-bcd94f557ad0', name: 'Pippa' },
+]
+
 export function VoicePage() {
   const { meetings } = useMeetings()
   const { addToast } = useToast()
@@ -24,8 +31,25 @@ export function VoicePage() {
   const [selectedMeetingId, setSelectedMeetingId] = useState('')
   const [voiceState, setVoiceState] = useState('Ready') // 'Ready' | 'Listening' | 'Thinking' | 'Speaking'
   const [language, setLanguage] = useState('auto')
+  const [voiceId, setVoiceId] = useState('3945925b-9143-4b7d-9ab5-cc4878001106')
+  const [voices, setVoices] = useState(FALLBACK_VOICES)
   const [stream, setStream] = useState([])
   const [micError, setMicError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    voiceService
+      .listVoices()
+      .then((res) => {
+        if (!active) return
+        if (res?.voices?.length) setVoices(res.voices)
+        if (res?.default_voice_id) setVoiceId(res.default_voice_id)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
 
   const mediaRecorderRef = useRef(null)
   const chunksRef = useRef([])
@@ -41,6 +65,7 @@ export function VoicePage() {
       const res = await voiceService.askWithAudio(blob, {
         meetingId: activeMeetingId || null,
         language,
+        voiceId,
       })
 
       setStream((prev) => [
@@ -122,9 +147,21 @@ export function VoicePage() {
 
       <GlassCard secondary className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <StatusBadge tone="green" dot>
-          <span className="tn-font-mono">VOICE INTELLIGENCE SESSION (STT + RAG + PIPER TTS)</span>
+          <span className="tn-font-mono">VOICE INTELLIGENCE SESSION (GROQ WHISPER STT + RAG + CARTESIA TTS)</span>
         </StatusBadge>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={voiceId}
+            onChange={(e) => setVoiceId(e.target.value)}
+            aria-label="Cartesia TTS voice"
+            className="tn-input py-1 text-xs w-auto"
+          >
+            {voices.map((v) => (
+              <option key={v.voice_id} value={v.voice_id}>
+                Voice: {v.name}
+              </option>
+            ))}
+          </select>
           <select
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
@@ -250,7 +287,7 @@ export function VoicePage() {
           {stream.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] py-8 text-center">
               Click the microphone button or upload a voice question clip to transcribe with
-              Faster-Whisper, retrieve grounded answers, and synthesize spoken replies.
+              Groq Whisper Large V3 Turbo, retrieve grounded answers, and synthesize spoken replies with Cartesia Sonic TTS.
             </p>
           ) : (
             <div className="space-y-3 max-h-[420px] overflow-y-auto">

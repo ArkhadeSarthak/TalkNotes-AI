@@ -39,7 +39,7 @@ def generate_meeting_summary(db: Session, *, meeting: Meeting) -> Summary:
     if existing:
         existing.points = result.summary
         existing.executive_overview = result.executive_overview or " ".join(result.summary)
-        existing.model_used = settings.OLLAMA_MODEL
+        existing.model_used = settings.active_llm_model
         db.add(existing)
         db.commit()
         db.refresh(existing)
@@ -49,7 +49,7 @@ def generate_meeting_summary(db: Session, *, meeting: Meeting) -> Summary:
         meeting_id=meeting.id,
         points=result.summary,
         executive_overview=result.executive_overview or " ".join(result.summary),
-        model_used=settings.OLLAMA_MODEL,
+        model_used=settings.active_llm_model,
     )
     db.add(summary)
     db.commit()

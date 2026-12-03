@@ -52,10 +52,13 @@ def process_meeting_pipeline_task(self, job_id: str) -> dict:
 
         meeting.status = "processing"
         db.add(meeting)
-        _update_job(db, job, status="processing", stage="transcribing", progress=25)
+        _update_job(db, job, status="processing", stage="transcribing", progress=20)
 
-        transcribe_meeting_audio(db, meeting=meeting)
-        _update_job(db, job, status="processing", stage="summarizing", progress=55)
+        def _on_stt_progress(stage: str, pct: int) -> None:
+            _update_job(db, job, status="processing", stage=stage, progress=pct)
+
+        transcribe_meeting_audio(db, meeting=meeting, progress_cb=_on_stt_progress)
+        _update_job(db, job, status="processing", stage="summarizing", progress=58)
 
         generate_meeting_summary(db, meeting=meeting)
         _update_job(db, job, status="processing", stage="extracting_actions", progress=70)

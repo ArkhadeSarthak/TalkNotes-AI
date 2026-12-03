@@ -24,7 +24,7 @@ class EmbeddingProvider:
                 return self._model
             if not self.package_installed():
                 raise ServiceUnavailableError(
-                    "sentence-transformers is not installed. Install backend/requirements-ai.txt "
+                    "sentence-transformers is not installed. Install backend/requirements.txt "
                     "to enable local vector embeddings."
                 )
             from sentence_transformers import SentenceTransformer  # type: ignore

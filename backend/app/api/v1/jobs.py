@@ -1,9 +1,11 @@
+import threading
 import uuid
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.core.permissions import ensure_owner
 from app.database import get_db
@@ -72,9 +74,18 @@ def retry_processing_job(
     db.commit()
     db.refresh(job)
 
+    settings = get_settings()
     try:
-        res = process_meeting_pipeline_task.delay(str(job.id))
-        job.celery_task_id = getattr(res, "id", None)
+        if settings.CELERY_TASK_ALWAYS_EAGER and settings.APP_ENV != "test":
+            threading.Thread(
+                target=process_meeting_pipeline_task.delay,
+                args=(str(job.id),),
+                daemon=True,
+            ).start()
+            job.celery_task_id = f"local-{job.id}"
+        else:
+            res = process_meeting_pipeline_task.delay(str(job.id))
+            job.celery_task_id = getattr(res, "id", None)
         db.add(job)
         db.commit()
         db.refresh(job)

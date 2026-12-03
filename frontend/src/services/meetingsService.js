@@ -180,6 +180,7 @@ export const meetingsService = {
 
     const { data } = await apiClient.post('/meetings/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300000,
       onUploadProgress: (evt) => {
         if (onProgress && evt.total) {
           onProgress(Math.round((evt.loaded * 100) / evt.total))
@@ -235,6 +236,16 @@ export const meetingsService = {
 
   async generateSummary(meetingId) {
     const { data } = await apiClient.post(`/meetings/${meetingId}/summary/generate`)
+    return data
+  },
+
+  async speakSummary(meetingId, { voiceId = null, modelId = null, speakingRate = 1.0 } = {}) {
+    const { data } = await apiClient.post(`/meetings/${meetingId}/summary/speak`, {
+      voice_id: voiceId,
+      model_id: modelId,
+      audio_encoding: 'MP3',
+      speaking_rate: speakingRate,
+    })
     return data
   },
 

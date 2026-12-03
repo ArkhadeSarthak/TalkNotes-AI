@@ -6,10 +6,9 @@ from sqlalchemy.orm import Session
 from app.ai.diarization import PyannoteDiarizationProvider
 from app.ai.embeddings import EmbeddingProvider
 from app.ai.llm import get_llm_client
-from app.ai.stt import InworldSTTProvider
-from app.ai.tts import InworldTTSProvider, PiperTTSProvider
+from app.ai.stt import GroqSTTProvider
+from app.ai.tts import CartesiaTTSProvider
 from app.ai.vector_store import ChromaVectorStore
-from app.ai.whisper import FasterWhisperProvider
 from app.api.v1.router import api_router
 from app.config import get_settings
 from app.core.logging import setup_logging
@@ -49,15 +48,17 @@ def _check_dependencies(db: Session) -> dict[str, str]:
         "database": db_status,
         "ffmpeg": "available" if ffmpeg_available() else "missing",
         "stt_provider": settings.STT_PROVIDER,
-        "inworld_stt": "configured" if InworldSTTProvider.is_configured() else "not_configured",
-        "faster_whisper": "installed" if FasterWhisperProvider.package_installed() else "not_installed",
+        "groq_stt": "configured" if GroqSTTProvider.is_configured() else "not_configured",
         "pyannote": "configured" if PyannoteDiarizationProvider.is_configured() else "disabled_or_missing",
-        "ollama": "reachable" if get_llm_client().is_available() else "unreachable",
+        "llm_provider": settings.LLM_PROVIDER,
+        "gemini": "configured" if settings.gemini_configured else "not_configured",
+        "ollama": "reachable" if get_llm_client().is_available() and settings.LLM_PROVIDER.lower() == "ollama" else ("configured_fallback" if settings.LLM_PROVIDER.lower() == "gemini" else "unreachable"),
         "sentence_transformers": "installed" if EmbeddingProvider.package_installed() else "not_installed",
+        "vector_db_provider": settings.VECTOR_DB_PROVIDER,
+        "qdrant": "configured" if settings.qdrant_configured else "not_configured",
         "chromadb": "installed" if ChromaVectorStore.package_installed() else "not_installed",
         "tts_provider": settings.TTS_PROVIDER,
-        "inworld_tts": "configured" if InworldTTSProvider.is_available() else "not_configured",
-        "piper_tts": "configured" if PiperTTSProvider.is_available() else "not_configured",
+        "cartesia_tts": "configured" if CartesiaTTSProvider.is_available() else "not_configured",
         "cloudinary": "configured" if settings.cloudinary_configured else "not_configured",
     }
 
