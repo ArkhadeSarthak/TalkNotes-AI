@@ -1,5 +1,7 @@
 import json
 import logging
+import re
+import time
 from pathlib import Path
 from typing import TypeVar
 
@@ -13,10 +15,135 @@ logger = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 T = TypeVar("T", bound=BaseModel)
 
+_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+
 
 def load_prompt(name: str) -> str:
     path = PROMPTS_DIR / name
     return path.read_text(encoding="utf-8")
+
+
+def _strip_json_fences(raw: str) -> str:
+    cleaned = (raw or "").strip()
+    match = _FENCE_RE.match(cleaned)
+    if match:
+        return match.group(1).strip()
+    return cleaned
+
+
+def _validate_structured_response(
+    raw_json: str, schema: type[T]
+) -> T:
+    parsed = json.loads(_strip_json_fences(raw_json))
+    return schema.model_validate(parsed)
+
+
+class GeminiLLMClient:
+    """Google Gemini REST client with Pydantic JSON validation and controlled retries."""
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+    ):
+        settings = get_settings()
+        self.api_key = (api_key if api_key is not None else settings.GEMINI_API_KEY).strip()
+        self.model = (model or settings.GEMINI_MODEL).strip()
+        self.base_url = (base_url or settings.GEMINI_BASE_URL).strip().rstrip("/")
+        self.timeout = settings.GEMINI_TIMEOUT_SECONDS
+
+    def is_available(self) -> bool:
+        return bool(self.api_key and self.model)
+
+    def generate_structured(
+        self,
+        system_prompt: str,
+        user_content: str,
+        schema: type[T],
+        max_retries: int = 2,
+    ) -> T:
+        if not self.api_key:
+            raise ServiceUnavailableError(
+                "Gemini LLM is not configured. Set GEMINI_API_KEY and GEMINI_MODEL in backend/.env."
+            )
+
+        last_error: Exception | None = None
+        prompt_text = user_content
+
+        for attempt in range(max_retries + 1):
+            try:
+                raw_json = self._chat_json(system_prompt, prompt_text)
+                return _validate_structured_response(raw_json, schema)
+            except (json.JSONDecodeError, ValidationError, ValueError) as exc:
+                last_error = exc
+                logger.warning(
+                    "Gemini structured output validation failed (attempt %s): %s",
+                    attempt + 1,
+                    exc,
+                )
+                prompt_text = (
+                    f"{user_content}\n\n"
+                    f"Previous output failed JSON schema validation ({exc}). "
+                    f"Return ONLY valid JSON matching the required schema."
+                )
+            except _TransientGeminiError as exc:
+                last_error = exc
+                logger.warning("Gemini transient error (attempt %s): %s", attempt + 1, exc)
+                if attempt < max_retries:
+                    time.sleep(0.75 * (attempt + 1))
+                    continue
+                raise ServiceUnavailableError(str(exc)) from exc
+            except httpx.HTTPError as exc:
+                raise ServiceUnavailableError(
+                    f"Unable to reach Gemini API for model '{self.model}'."
+                ) from exc
+
+        raise ServiceUnavailableError(
+            f"Gemini failed to produce valid structured output after {max_retries + 1} attempts: {last_error}"
+        )
+
+    def _chat_json(self, system_prompt: str, user_content: str) -> str:
+        url = f"{self.base_url}/models/{self.model}:generateContent"
+        payload = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_content}]}],
+            "generationConfig": {
+                "temperature": 0.1,
+                "responseMimeType": "application/json",
+            },
+        }
+        resp = httpx.post(
+            url,
+            headers={
+                "x-goog-api-key": self.api_key,
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=self.timeout,
+        )
+        if resp.status_code in {429, 500, 502, 503, 504}:
+            raise _TransientGeminiError(
+                f"Gemini model '{self.model}' is temporarily unavailable ({resp.status_code})."
+            )
+        if resp.status_code >= 400:
+            raise ServiceUnavailableError(
+                f"Gemini API error ({resp.status_code}): {resp.text[:250]}"
+            )
+
+        data = resp.json()
+        candidates = data.get("candidates") or []
+        if not candidates:
+            raise ValueError("Gemini returned no candidates.")
+        parts = candidates[0].get("content", {}).get("parts") or []
+        text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+        if not text.strip():
+            raise ValueError("Gemini returned empty response text.")
+        return text
+
+
+class _TransientGeminiError(Exception):
+    pass
 
 
 class OllamaLLMClient:
@@ -49,8 +176,7 @@ class OllamaLLMClient:
         for attempt in range(max_retries + 1):
             try:
                 raw_json = self._chat_json(system_prompt, prompt_text)
-                parsed = json.loads(raw_json)
-                return schema.model_validate(parsed)
+                return _validate_structured_response(raw_json, schema)
             except (json.JSONDecodeError, ValidationError, ValueError) as exc:
                 last_error = exc
                 logger.warning("Ollama structured output validation failed (attempt %s): %s", attempt + 1, exc)
@@ -87,12 +213,15 @@ class OllamaLLMClient:
             return data.get("message", {}).get("content", "{}")
 
 
-_llm_singleton: OllamaLLMClient | None = None
+_gemini_singleton: GeminiLLMClient | None = None
+_ollama_singleton: OllamaLLMClient | None = None
 
 
-def get_llm_client() -> OllamaLLMClient:
-    global _llm_singleton
-    if _llm_singleton is None:
-        _llm_singleton = OllamaLLMClient()
-    return _llm_singleton
-
+def get_llm_client() -> GeminiLLMClient | OllamaLLMClient:
+    global _gemini_singleton, _ollama_singleton
+    settings = get_settings()
+    if settings.LLM_PROVIDER.strip().lower() == "ollama":
+        if _ollama_singleton is None:
+            _ollama_singleton = OllamaLLMClient()
+        return _ollama_singleton
+    return GeminiLLMClient()

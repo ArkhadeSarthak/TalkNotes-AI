@@ -36,6 +36,9 @@ def db_session(tmp_path: Path):
     settings.AUDIO_STORAGE_PATH = str(tmp_path / "audio")
     settings.EXPORT_STORAGE_PATH = str(tmp_path / "exports")
     settings.CHROMA_PERSIST_DIRECTORY = str(tmp_path / "chroma")
+    settings.VECTOR_DB_PROVIDER = "chroma"
+    settings.QDRANT_URL = ""
+    settings.QDRANT_API_KEY = ""
 
     test_engine = create_engine(
         "sqlite+pysqlite:///:memory:",

@@ -14,10 +14,6 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Optional: uncomment to bake local AI dependencies into container image
-# COPY requirements-ai.txt ./
-# RUN pip install --no-cache-dir -r requirements-ai.txt
-
 COPY . .
 
 RUN mkdir -p /app/storage/audio /app/storage/exports /app/chroma_data

@@ -1,6 +1,6 @@
 # TalkNotes AI — Backend API & Local AI Pipeline
 
-Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, Argon2 + JWT authentication, audio upload & FFmpeg chunking, Faster-Whisper STT, optional Pyannote speaker diarization, Ollama local LLM synthesis, SentenceTransformers + ChromaDB grounded RAG, Piper TTS voice Q&A, Celery/Redis background workers, and ReportLab PDF exports.
+Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, Argon2 + JWT authentication, audio validation & frame-aware chunking, **Groq Whisper Large V3 Turbo STT**, optional Pyannote speaker diarization, **Gemini (`gemini-4-hydrogen`)** / Ollama LLM synthesis, SentenceTransformers + **Qdrant Cloud** / ChromaDB grounded RAG, **Cartesia (`sonic-3.6`) TTS** voice Q&A and spoken summaries, Celery/Redis background workers, and ReportLab PDF exports.
 
 ---
 
@@ -10,7 +10,7 @@ Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, 
 - `app/api/v1/` — Versioned HTTP routers (`auth`, `users`, `meetings`, `transcripts`, `summaries`, `action_items`, `decisions`, `chat`, `voice`, `search`, `jobs`, `exports`).
 - `app/models/` — SQLAlchemy 2.x models (`users`, `refresh_tokens`, `password_reset_tokens`, `meetings`, `audio_files`, `processing_jobs`, `speakers`, `transcript_segments`, `summaries`, `action_items`, `decisions`, `chat_sessions`, `chat_messages`, `exports`).
 - `app/services/` — Business logic isolated from HTTP controllers, enforcing `user_id` ownership across all reads, writes, RAG retrievals, and deletions.
-- `app/ai/` — Lazy-loaded local AI providers (`whisper.py`, `diarization.py`, `llm.py`, `embeddings.py`, `vector_store.py`, `tts.py`) + Pydantic JSON schemas & prompts.
+- `app/ai/` — AI provider modules (`stt.py` Groq Whisper Large V3 Turbo STT, `tts.py` Cartesia Sonic TTS, `diarization.py`, `llm.py` Gemini/Ollama, `embeddings.py`, `vector_store.py` Qdrant/Chroma) + Pydantic JSON schemas & prompts.
 - `app/workers/` — Celery tasks (`celery_app.py`, `tasks.py`) for asynchronous audio ingestion and AI pipelines.
 - `migrations/` — Alembic database migrations (`20261202_0001_initial_schema.py`, `20261202_0002_add_user_avatar_columns.py`).
 
@@ -23,9 +23,11 @@ Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, 
 - **PostgreSQL 16+** or **Neon PostgreSQL** (`DATABASE_URL` accepts `postgresql://...` or `postgresql+psycopg://...`)
 - **Redis 7+** (for Celery broker/result backend; set `CELERY_TASK_ALWAYS_EAGER=true` for single-process testing without Redis)
 - **FFmpeg** (`ffmpeg` and `ffprobe` on `PATH`)
-- **Inworld AI API Key** (`INWORLD_API_KEY` for `STT_PROVIDER=inworld` and `TTS_PROVIDER=inworld`), or local Faster-Whisper + Piper TTS
+- **Groq Whisper Large V3 Turbo STT** (`STT_PROVIDER=groq`, `GROQ_API_KEY`, `GROQ_STT_MODEL=whisper-large-v3-turbo`)
+- **Cartesia TTS** (`TTS_PROVIDER=cartesia`, `CARTESIA_API_KEY`, `CARTESIA_VOICE_ID`, `CARTESIA_MODEL_ID=sonic-3.6`)
+- **Qdrant Cloud** (`VECTOR_DB_PROVIDER=qdrant`, `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION_NAME`) for semantic vector storage, or local ChromaDB (`VECTOR_DB_PROVIDER=chroma`)
 - **Cloudinary** (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) for user profile image uploads (`POST /api/v1/users/me/avatar`, `DELETE /api/v1/users/me/avatar`)
-- **Ollama** (`http://localhost:11434`) with a local instruction model (e.g. `qwen2.5`)
+- **Gemini LLM** (`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-4-hydrogen`) or local **Ollama** (`LLM_PROVIDER=ollama`, `http://localhost:11434`, e.g. `qwen2.5`)
 
 ### Install Core Backend Packages
 ```bash
@@ -39,15 +41,7 @@ python -m venv .venv
 
 pip install -r requirements.txt
 ```
-
-### Install Optional Local AI Engines (Whisper, Embeddings, ChromaDB, Diarization, Piper)
-```bash
-pip install -r requirements-ai.txt
-```
-> Large models are **not** downloaded automatically on FastAPI startup. Pull models explicitly when setting up local AI:
-> ```bash
-> ollama pull qwen2.5
-> ```
+> Large models (`sentence-transformers` / `pyannote`) are **not** downloaded automatically on FastAPI startup; they load lazily when invoked.
 > For optional Pyannote speaker diarization, set `PYANNOTE_ENABLED=true` and `HUGGINGFACE_TOKEN=...` in `.env`. If disabled or unavailable, transcription still succeeds with `"Unknown Speaker"`.
 
 ---
@@ -116,8 +110,7 @@ cd backend
 
 ## 6. Troubleshooting
 
-- **Audio upload fails on MP3/M4A:** Verify `ffmpeg` and `ffprobe` are installed and reachable on `PATH`.
+- **Audio upload processing:** MP3, WAV, M4A, OGG, FLAC, and WEBM are accepted natively by Groq Whisper (files > 24 MiB are automatically split into <= 18 MiB chunks; FFmpeg is optional for non-MP3/WAV container splitting).
 - **Celery task fails with broker unreachable:** Start Redis or set `CELERY_TASK_ALWAYS_EAGER=true` in `backend/.env` for local synchronous execution.
-- **Ollama 503 error:** Ensure `ollama serve` is running and `ollama pull qwen2.5` has completed.
-- **Piper TTS unavailable:** Set `PIPER_BIN_PATH` and `PIPER_MODEL_PATH` to a downloaded `.onnx` Piper voice model; voice text responses and citations still work when TTS is unconfigured.
+- **Cartesia TTS 401/402/503 error:** Verify `CARTESIA_API_KEY`, `CARTESIA_VOICE_ID`, and `CARTESIA_MODEL_ID=sonic-3.6` in `backend/.env`.
 

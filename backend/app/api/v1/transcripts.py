@@ -1,9 +1,11 @@
+import threading
 import uuid
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.processing_job import ProcessingJob
@@ -56,13 +58,23 @@ def reprocess_meeting_transcript(
     db.commit()
     db.refresh(job)
 
+    settings = get_settings()
     try:
-        res = reprocess_transcript_task.delay(str(meeting.id))
-        job.celery_task_id = getattr(res, "id", None)
-        job.status = "completed" if getattr(res, "successful", lambda: False)() else "queued"
-        if job.status == "completed":
-            job.progress = 100
-            job.current_stage = "completed"
+        if settings.CELERY_TASK_ALWAYS_EAGER and settings.APP_ENV != "test":
+            threading.Thread(
+                target=reprocess_transcript_task.delay,
+                args=(str(meeting.id),),
+                daemon=True,
+            ).start()
+            job.celery_task_id = f"local-{job.id}"
+            job.status = "processing"
+        else:
+            res = reprocess_transcript_task.delay(str(meeting.id))
+            job.celery_task_id = getattr(res, "id", None)
+            job.status = "completed" if getattr(res, "successful", lambda: False)() else "queued"
+            if job.status == "completed":
+                job.progress = 100
+                job.current_stage = "completed"
         db.add(job)
         db.commit()
         db.refresh(job)

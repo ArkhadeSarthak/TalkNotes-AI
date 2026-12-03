@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from app.ai.whisper import TranscribedSegment
+from app.ai.stt import TranscribedSegment
 from app.schemas.chat import ChatAskResponse, CitationOut
 from tests.conftest import build_valid_wav_bytes, register_and_get_headers
 from tests.test_rag_15_questions import _seed_meeting_segments

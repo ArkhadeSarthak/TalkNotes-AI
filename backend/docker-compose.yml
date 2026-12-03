@@ -51,6 +51,10 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       CELERY_TASK_ALWAYS_EAGER: "false"
+      STT_PROVIDER: ${STT_PROVIDER:-groq}
+      TTS_PROVIDER: ${TTS_PROVIDER:-cartesia}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      VECTOR_DB_PROVIDER: ${VECTOR_DB_PROVIDER:-qdrant}
       OLLAMA_BASE_URL: http://host.docker.internal:11434
     ports:
       - "8000:8000"
@@ -79,6 +83,10 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       CELERY_TASK_ALWAYS_EAGER: "false"
+      STT_PROVIDER: ${STT_PROVIDER:-groq}
+      TTS_PROVIDER: ${TTS_PROVIDER:-cartesia}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      VECTOR_DB_PROVIDER: ${VECTOR_DB_PROVIDER:-qdrant}
       OLLAMA_BASE_URL: http://host.docker.internal:11434
     volumes:
       - audio_storage:/app/storage/audio

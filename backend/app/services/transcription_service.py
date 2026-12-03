@@ -1,12 +1,13 @@
 import shutil
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.ai.stt import get_stt_provider
-from app.ai.whisper import TranscribedSegment
+from app.ai.diarization import PyannoteDiarizationProvider
+from app.ai.stt import TranscribedSegment, get_stt_provider
 from app.models.meeting import Meeting
 from app.models.speaker import Speaker
 from app.models.transcript import TranscriptSegment
@@ -15,10 +16,15 @@ from app.services.diarization_service import (
     match_speaker_for_interval,
     run_optional_diarization,
 )
-from app.utils.audio_chunking import chunk_wav_audio, convert_to_16k_mono_wav, probe_audio_metadata
+from app.utils.audio_chunking import convert_to_16k_mono_wav, probe_audio_metadata
 
 
-def transcribe_meeting_audio(db: Session, *, meeting: Meeting) -> list[TranscriptSegment]:
+def transcribe_meeting_audio(
+    db: Session,
+    *,
+    meeting: Meeting,
+    progress_cb: Callable[[str, int], None] | None = None,
+) -> list[TranscriptSegment]:
     if not meeting.audio_file:
         raise RuntimeError("Meeting has no attached audio file.")
 
@@ -28,38 +34,42 @@ def transcribe_meeting_audio(db: Session, *, meeting: Meeting) -> list[Transcrip
 
     work_dir = Path(tempfile.mkdtemp(prefix=f"tn_{meeting.id}_"))
     try:
-        wav_path = convert_to_16k_mono_wav(source_path, work_dir)
-        duration, sr, ch = probe_audio_metadata(wav_path)
+        duration, sr, ch = probe_audio_metadata(source_path)
         if duration > 0:
             meeting.duration_seconds = duration
             meeting.audio_file.duration_seconds = duration
-            meeting.audio_file.sample_rate = sr
-            meeting.audio_file.channels = ch
+        meeting.audio_file.sample_rate = sr
+        meeting.audio_file.channels = ch
 
-        turns = run_optional_diarization(wav_path)
-        chunks = chunk_wav_audio(wav_path, work_dir, chunk_seconds=300)
+        if progress_cb:
+            progress_cb("preparing_audio", 22)
 
+        # Groq Whisper accepts MP3, WAV, M4A, OGG, FLAC, and WEBM directly
         stt = get_stt_provider()
-        collected: list[TranscribedSegment] = []
-        detected_language = meeting.language
+        collected, detected_language = stt.transcribe_file(
+            source_path,
+            language=meeting.language,
+            offset_seconds=0.0,
+            progress_cb=progress_cb,
+        )
 
-        for chunk in chunks:
-            try:
-                segs, lang = stt.transcribe_file(
-                    chunk.path, language=meeting.language, offset_seconds=chunk.offset_seconds
-                )
-                collected.extend(segs)
-                if lang:
-                    detected_language = lang
-            except Exception:
-                # Re-raise if first/only chunk fails; tolerate single partial chunk error if others succeeded
-                if len(chunks) == 1:
-                    raise
+        turns = None
+        if PyannoteDiarizationProvider.is_configured():
+            diar_wav = (
+                source_path
+                if source_path.suffix.lower() == ".wav"
+                else convert_to_16k_mono_wav(source_path, work_dir)
+            )
+            turns = run_optional_diarization(diar_wav)
 
         if detected_language and meeting.language == "auto":
             meeting.language = detected_language
+        if (meeting.duration_seconds or 0.0) <= 0 and collected:
+            inferred_duration = round(collected[-1].end_time, 2)
+            if inferred_duration > 0:
+                meeting.duration_seconds = inferred_duration
+                meeting.audio_file.duration_seconds = inferred_duration
 
-        # Replace prior transcript & speaker rows atomically to prevent duplicates on retries
         db.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id))
         db.execute(delete(Speaker).where(Speaker.meeting_id == meeting.id))
         db.flush()
@@ -68,7 +78,7 @@ def transcribe_meeting_audio(db: Session, *, meeting: Meeting) -> list[Transcrip
         speaker_durations: dict[str, float] = {}
 
         for idx, seg in enumerate(collected):
-            label = match_speaker_for_interval(seg.start_time, seg.end_time, turns)
+            label = seg.speaker_label or match_speaker_for_interval(seg.start_time, seg.end_time, turns)
             speaker_durations[label] = speaker_durations.get(label, 0.0) + max(
                 0.0, seg.end_time - seg.start_time
             )
@@ -115,4 +125,3 @@ def transcribe_meeting_audio(db: Session, *, meeting: Meeting) -> list[Transcrip
         )
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
-
