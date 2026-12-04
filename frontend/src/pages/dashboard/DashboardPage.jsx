@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Filter,
   FolderOpen,
+  Globe,
   Loader2,
   MessageSquareText,
   Play,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react'
 import { CopyButton } from '../../components/common/CopyButton'
 import { GlassCard } from '../../components/common/GlassCard'
+import { SelectField } from '../../components/common/SelectField'
 import { StatCard } from '../../components/common/StatCard'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { MeetingCard } from '../../components/meetings/MeetingCard'
@@ -261,17 +263,19 @@ export function DashboardPage() {
                 ))}
               </div>
 
-              <select
+              <SelectField
+                icon={Globe}
+                size="sm"
+                name="search_language"
                 value={searchLanguage}
                 onChange={(e) => setSearchLanguage(e.target.value)}
                 aria-label="Global search language filter"
-                className="tn-input w-auto py-1 text-[11px]"
               >
                 <option value="all">All Languages</option>
                 <option value="en">English (en)</option>
                 <option value="hi">Hindi (hi)</option>
                 <option value="mr">Marathi (mr)</option>
-              </select>
+              </SelectField>
             </div>
           </form>
         </search>
@@ -415,7 +419,7 @@ export function DashboardPage() {
                     Quick Audio Transcription
                   </h2>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Upload MP3, WAV, or M4A recordings for Faster-Whisper transcription and Ollama synthesis
+                    Upload MP3, WAV, or M4A recordings for transcription and summarization
                   </p>
                 </div>
               </div>

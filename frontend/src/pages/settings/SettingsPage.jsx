@@ -163,129 +163,128 @@ export function SettingsPage() {
           </h1>
         </div>
         <StatusBadge tone="green" dot>
-          Connected to FastAPI + PostgreSQL
+          Connected to Server
         </StatusBadge>
       </div>
 
       <div className="space-y-5">
         {/* Profile */}
-          <GlassCard id="settings-profile" className="p-5 sm:p-6 space-y-5">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">Profile Settings</h2>
+        <GlassCard id="settings-profile" className="p-5 sm:p-6 space-y-5">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">Profile Settings</h2>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4">
-              <div className="flex items-center gap-4 min-w-0">
-                <SpeakerAvatar
-                  initials={user?.avatarInitials || 'TN'}
-                  name={name || 'User'}
-                  src={user?.avatarUrl}
-                  color="#9177FF"
-                  size="lg"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                      {name || user?.name}
-                    </span>
-                    <StatusBadge tone="purple">{user?.tier || 'Pro Tier'}</StatusBadge>
-                  </div>
-                  <div className="truncate text-xs text-[var(--text-muted)]">{user?.email}</div>
-                  <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-                    Recommended 400x400px. JPG, PNG or WebP max 5MB.
-                  </div>
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <SpeakerAvatar
+                initials={user?.avatarInitials || 'TN'}
+                name={name || 'User'}
+                src={user?.avatarUrl}
+                color="#9177FF"
+                size="lg"
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                    {name || user?.name}
+                  </span>
+                  <StatusBadge tone="purple">{user?.tier || 'Pro Tier'}</StatusBadge>
                 </div>
+                <div className="truncate text-xs text-[var(--text-muted)]">{user?.email}</div>
+                {/* <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                    Recommended 400x400px. JPG, PNG or WebP max 5MB.
+                  </div> */}
               </div>
+            </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                  onChange={handleAvatarSelect}
-                  className="hidden"
-                />
-                {user?.avatarUrl && (
-                  <button
-                    type="button"
-                    disabled={Boolean(avatarBusy)}
-                    onClick={handleRemoveAvatar}
-                    className="tn-btn-secondary text-xs disabled:opacity-50"
-                  >
-                    {avatarBusy === 'remove' ? 'Removing...' : 'Remove'}
-                  </button>
-                )}
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                onChange={handleAvatarSelect}
+                className="hidden"
+              />
+              {user?.avatarUrl && (
                 <button
                   type="button"
                   disabled={Boolean(avatarBusy)}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="tn-btn-primary text-xs disabled:opacity-50"
+                  onClick={handleRemoveAvatar}
+                  className="tn-btn-secondary text-xs disabled:opacity-50"
                 >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>{avatarBusy === 'upload' ? 'Uploading...' : 'Upload new photo'}</span>
+                  {avatarBusy === 'remove' ? 'Removing...' : 'Remove'}
                 </button>
-              </div>
+              )}
+              <button
+                type="button"
+                disabled={Boolean(avatarBusy)}
+                onClick={() => fileInputRef.current?.click()}
+                className="tn-btn-primary text-xs disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>{avatarBusy === 'upload' ? 'Uploading...' : 'Upload new photo'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="set-name" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                Full Name
+              </label>
+              <input
+                id="set-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="tn-input"
+              />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="set-name" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                  Full Name
-                </label>
-                <input
-                  id="set-name"
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="tn-input"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="set-role" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                  Job Role / Title
-                </label>
-                <input
-                  id="set-role"
-                  type="text"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="tn-input"
-                />
-              </div>
+            <div>
+              <label htmlFor="set-role" className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                Job Role / Title
+              </label>
+              <input
+                id="set-role"
+                type="text"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className="tn-input"
+              />
             </div>
-          </GlassCard>
+          </div>
+        </GlassCard>
 
-          {/* Theme */}
-          <GlassCard id="settings-appearance" className="p-5 sm:p-6 space-y-5">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Appearance &amp; Theme
-            </h2>
+        {/* Theme */}
+        <GlassCard id="settings-appearance" className="p-5 sm:p-6 space-y-5">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            Appearance &amp; Theme
+          </h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              {[
-                { id: 'dark', title: 'Midnight Navy', desc: 'Default dark mode' },
-                { id: 'light', title: 'Pure Light', desc: 'High-contrast daytime' },
-                { id: 'light dark', title: 'System Sync', desc: 'Match OS schedule' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setDraftTheme(t.id)
-                    setThemeMode(t.id)
-                  }}
-                  className={`rounded-xl border p-3.5 text-left transition-all ${
-                    draftTheme === t.id
-                      ? 'border-[var(--color-purple)] bg-[var(--color-purple-muted)] ring-1 ring-[var(--color-purple)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-card-secondary)]'
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {[
+              { id: 'dark', title: 'Midnight Navy', desc: 'Default dark mode' },
+              { id: 'light', title: 'Pure Light', desc: 'High-contrast daytime' },
+              { id: 'light dark', title: 'System Sync', desc: 'Match OS schedule' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setDraftTheme(t.id)
+                  setThemeMode(t.id)
+                }}
+                className={`rounded-xl border p-3.5 text-left transition-all ${draftTheme === t.id
+                    ? 'border-[var(--color-purple)] bg-[var(--color-purple-muted)] ring-1 ring-[var(--color-purple)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-card-secondary)]'
                   }`}
-                >
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">{t.title}</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">{t.desc}</div>
-                </button>
-              ))}
-            </div>
+              >
+                <div className="text-xs font-semibold text-[var(--text-primary)]">{t.title}</div>
+                <div className="text-[11px] text-[var(--text-muted)]">{t.desc}</div>
+              </button>
+            ))}
+          </div>
 
-            <label className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4 cursor-pointer">
+          {/* <label className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4 cursor-pointer">
               <div>
                 <div className="text-xs font-semibold text-[var(--text-primary)]">
                   Compact Workspace Density
@@ -303,11 +302,11 @@ export function SettingsPage() {
                 }}
                 className="h-5 w-5 rounded"
               />
-            </label>
-          </GlassCard>
+            </label> */}
+        </GlassCard>
 
-          {/* AI Engine */}
-          <GlassCard id="settings-ai-engine" className="p-5 sm:p-6 space-y-4">
+        {/* AI Engine */}
+        {/* <GlassCard id="settings-ai-engine" className="p-5 sm:p-6 space-y-4">
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
               AI &amp; Audio Engine
             </h2>
@@ -332,85 +331,85 @@ export function SettingsPage() {
                 </select>
               </div>
             </div>
-          </GlassCard>
+          </GlassCard> */}
 
-          {/* Security */}
-          <GlassCard id="settings-security" className="p-5 sm:p-6 space-y-4">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Security &amp; Account Control
-            </h2>
+        {/* Security */}
+        <GlassCard id="settings-security" className="p-5 sm:p-6 space-y-4">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            Security &amp; Account Control
+          </h2>
 
-            <form
-              onSubmit={handleChangePassword}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4 space-y-3"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                <Lock className="h-4 w-4 text-[var(--color-purple)]" />
-                <span>Change Password</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Current password"
-                  className="tn-input text-xs"
-                />
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="New password (min 8 chars)"
-                  className="tn-input text-xs"
-                />
-              </div>
-              <button type="submit" className="tn-btn-secondary text-xs">
-                Update Password
-              </button>
-            </form>
+          <form
+            onSubmit={handleChangePassword}
+            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4 space-y-3"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+              <Lock className="h-4 w-4 text-[var(--color-purple)]" />
+              <span>Change Password</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Current password"
+                className="tn-input text-xs"
+              />
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="New password (min 8 chars)"
+                className="tn-input text-xs"
+              />
+            </div>
+            <button type="submit" className="tn-btn-secondary text-xs">
+              Update Password
+            </button>
+          </form>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4">
-              <div className="flex items-start gap-3">
-                <Monitor className="h-4 w-4 text-[var(--text-secondary)] mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Session Revocation
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Revoke all active JWT refresh tokens across your devices.
-                  </div>
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-4">
+            <div className="flex items-start gap-3">
+              <Monitor className="h-4 w-4 text-[var(--text-secondary)] mt-0.5 shrink-0" />
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Session Revocation
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Revoke all active JWT refresh tokens across your devices.
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await logout()
-                  navigate('/login')
-                }}
-                className="tn-btn-secondary text-xs py-1.5"
-              >
-                Log out all sessions
-              </button>
             </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await logout()
+                navigate('/login')
+              }}
+              className="tn-btn-secondary text-xs py-1.5"
+            >
+              Log out all sessions
+            </button>
+          </div>
 
-            <div className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] p-4 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-error)]">
-                <AlertTriangle className="h-4 w-4" />
-                <span>Danger Zone</span>
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Permanently delete your account, audio files, transcripts, vector embeddings, and PDF exports.
-              </p>
-              <button
-                type="button"
-                onClick={() => setDeleteOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-error)] px-3.5 py-2 text-xs font-semibold text-white"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Delete Account</span>
-              </button>
+          <div className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-error)]">
+              <AlertTriangle className="h-4 w-4" />
+              <span>Danger Zone</span>
             </div>
-          </GlassCard>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Permanently delete your account, audio files, transcripts, vector embeddings, and PDF exports.
+            </p>
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-error)] px-3.5 py-2 text-xs font-semibold text-white"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Account</span>
+            </button>
+          </div>
+        </GlassCard>
       </div>
 
       {isDirty && (

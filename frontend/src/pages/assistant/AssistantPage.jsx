@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  CheckCircle2,
   FileSearch,
+  FolderOpen,
   Loader2,
   Mic,
   Pause,
@@ -18,6 +18,7 @@ import { AudioWaveform } from '../../components/audio/AudioWaveform'
 import { VoiceAssistantModal } from '../../components/assistant/VoiceAssistantModal'
 import { CopyButton } from '../../components/common/CopyButton'
 import { GlassCard } from '../../components/common/GlassCard'
+import { SelectField } from '../../components/common/SelectField'
 import { SpeakerAvatar } from '../../components/common/SpeakerAvatar'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useAuth, useMeetings, useToast } from '../../hooks/useAppState'
@@ -70,12 +71,12 @@ export function AssistantPage() {
   )
   const sending = Boolean(
     sendingSessionId &&
-      ((activeSessionId && sendingSessionId === activeSessionId) ||
-        (!activeSessionId && sendingSessionId === '__creating__'))
+    ((activeSessionId && sendingSessionId === activeSessionId) ||
+      (!activeSessionId && sendingSessionId === '__creating__'))
   )
   const selectedCitation = activeSessionId
     ? selectedCitationBySession[activeSessionId] ??
-      ([...messages].reverse().find((m) => m.citation)?.citation || null)
+    ([...messages].reverse().find((m) => m.citation)?.citation || null)
     : null
 
   useEffect(() => {
@@ -338,8 +339,8 @@ export function AssistantPage() {
       status: grounded
         ? 'verified'
         : (answer || '').trim() === 'This was not discussed in the recording.'
-        ? 'not_discussed'
-        : 'conversational',
+          ? 'not_discussed'
+          : 'conversational',
       text: answer,
       citations: normalizedCites,
       citation: normalizedCites[0] || null,
@@ -498,7 +499,7 @@ export function AssistantPage() {
           setInspectorProgress(0)
         }}
       />
-      <GlassCard secondary className="shrink-0 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      {/*      <GlassCard secondary className="shrink-0 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <StatusBadge tone="green" dot>
             <span className="tn-font-mono">LANGCHAIN + QDRANT + GEMINI RAG</span>
@@ -507,7 +508,7 @@ export function AssistantPage() {
             Grounded citations verified against PostgreSQL
           </span>
         </div>
-      </GlassCard>
+      </GlassCard> */}
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-4 items-stretch">
         {/* Left Panel */}
@@ -528,43 +529,44 @@ export function AssistantPage() {
               <div className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
                 Retrieval Corpus
               </div>
-              <button
+              {/* <button
                 type="button"
                 disabled={!scopedMeeting}
                 onClick={() => selectScope('meeting')}
-                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs transition-colors ${
-                  scope === 'meeting'
+                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs transition-colors ${scope === 'meeting'
                     ? 'border-[var(--color-green-border)] bg-[var(--color-green-muted)] text-[var(--text-primary)] font-medium'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)]'
-                }`}
+                  }`}
               >
                 <span className="inline-flex items-center gap-2 truncate">
                   <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-green)] shrink-0" />
                   <span className="truncate">This Meeting Scope</span>
                 </span>
-              </button>
+              </button> */}
               {meetings.length > 0 && (
-                <select
+                <SelectField
+                  icon={FolderOpen}
+                  size="sm"
+                  wrapperClassName="w-full min-w-0"
+                  name="rag_meeting_scope"
                   aria-label="Select meeting for RAG scope"
                   value={scopedMeeting?.id || ''}
                   onChange={(e) => handleMeetingScopeChange(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] focus:border-[var(--color-purple)] focus:outline-none"
                 >
                   {meetings.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.title}
                     </option>
                   ))}
-                </select>
+                </SelectField>
               )}
               <button
                 type="button"
                 onClick={() => selectScope('all')}
-                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs transition-colors ${
-                  scope === 'all'
+                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs transition-colors ${scope === 'all'
                     ? 'border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] text-[var(--text-primary)] font-medium'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)]'
-                }`}
+                  }`}
               >
                 <span>All Workspace Meetings</span>
                 <span className="rounded bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
@@ -593,11 +595,10 @@ export function AssistantPage() {
                     <div
                       key={sess.id}
                       onClick={() => handleSelectSession(sess)}
-                      className={`flex items-center justify-between gap-2 w-full rounded-xl border p-2.5 text-left cursor-pointer transition-colors ${
-                        isActive
+                      className={`flex items-center justify-between gap-2 w-full rounded-xl border p-2.5 text-left cursor-pointer transition-colors ${isActive
                           ? 'border-[var(--color-purple-border)] bg-[var(--color-purple-muted)]'
                           : 'border-transparent hover:bg-[var(--bg-card-secondary)]'
-                      }`}
+                        }`}
                     >
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
@@ -695,22 +696,20 @@ export function AssistantPage() {
                 return (
                   <div key={msg.id} className="flex justify-start">
                     <div
-                      className={`w-full max-w-[94%] rounded-2xl rounded-bl-sm border p-4 space-y-3 shadow-sm transition-colors ${
-                        isVerified
+                      className={`w-full max-w-[94%] rounded-2xl rounded-bl-sm border p-4 space-y-3 shadow-sm transition-colors ${isVerified
                           ? 'border-[var(--color-purple-border)] bg-gradient-to-br from-[var(--bg-card)] to-[var(--bg-card-secondary)]'
                           : isRefusal
-                          ? 'border-[var(--border-strong)] bg-[var(--bg-card-secondary)]'
-                          : 'border-[var(--color-cyan-border,var(--border-subtle))] bg-gradient-to-br from-[var(--bg-card)] to-[var(--bg-card-secondary)]'
-                      }`}
+                            ? 'border-[var(--border-strong)] bg-[var(--bg-card-secondary)]'
+                            : 'border-[var(--color-cyan-border,var(--border-subtle))] bg-gradient-to-br from-[var(--bg-card)] to-[var(--bg-card-secondary)]'
+                        }`}
                     >
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]/70">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span
-                            className={`flex h-6 w-6 items-center justify-center rounded-lg text-white ${
-                              isRefusal
+                            className={`flex h-6 w-6 items-center justify-center rounded-lg text-white ${isRefusal
                                 ? 'bg-[var(--text-muted)]'
                                 : 'bg-gradient-to-br from-[#7B61FF] to-[#5E43F3]'
-                            }`}
+                              }`}
                           >
                             {isRefusal ? (
                               <FileSearch className="h-3.5 w-3.5" />
@@ -783,7 +782,7 @@ export function AssistantPage() {
                     <div className="h-2.5 w-1/2 rounded-full bg-[var(--border-subtle)] animate-pulse" />
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Querying Qdrant vector database with LangChain &amp; Gemini...
+                    Querying to LangChain &amp; Gemini...
                   </p>
                 </div>
               </div>
@@ -838,7 +837,7 @@ export function AssistantPage() {
         <GlassCard className="lg:col-span-3 h-full min-h-0 p-4 flex flex-col gap-4 overflow-y-auto [scrollbar-gutter:stable] overscroll-contain">
           <div className="shrink-0 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">Source Inspector</h2>
-            <StatusBadge tone="cyan">Citation View</StatusBadge>
+            <StatusBadge tone="cyan">Data</StatusBadge>
           </div>
 
           {!selectedCitation ? (

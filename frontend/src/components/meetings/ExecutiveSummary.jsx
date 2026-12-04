@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, Square, Volume2, Zap } from 'lucide-react'
 import { GlassCard } from '../common/GlassCard'
+import { SelectField } from '../common/SelectField'
 import { StatusBadge } from '../common/StatusBadge'
 import { useToast } from '../../hooks/useAppState'
 import { meetingsService } from '../../services/meetingsService'
@@ -93,18 +94,20 @@ export function ExecutiveSummary({ meeting }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <SelectField
+            icon={Volume2}
+            size="sm"
+            name="summary_voice"
             value={voiceId}
             onChange={(e) => setVoiceId(e.target.value)}
             aria-label="Cartesia summary voice"
-            className="tn-input py-1 text-xs w-auto"
           >
             {voices.map((v) => (
               <option key={v.voice_id} value={v.voice_id}>
-                Voice: {v.name}
+                {v.name}
               </option>
             ))}
-          </select>
+          </SelectField>
           <button
             type="button"
             disabled={loadingAudio}

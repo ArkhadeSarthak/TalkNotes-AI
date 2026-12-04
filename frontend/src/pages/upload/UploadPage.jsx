@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AudioLines, CheckCircle2, FolderUp, RefreshCw, Shield, Sparkles, UploadCloud, X } from 'lucide-react'
+import { AudioLines, CheckCircle2, FolderUp, Globe, RefreshCw, Shield, Sparkles, UploadCloud, X } from 'lucide-react'
 import { GlassCard } from '../../components/common/GlassCard'
+import { SelectField } from '../../components/common/SelectField'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { ProcessingPipeline } from '../../components/upload/ProcessingPipeline'
 import { useMeetings, useToast } from '../../hooks/useAppState'
@@ -191,15 +192,14 @@ export function UploadPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-[11px] text-[var(--text-muted)] mb-1">
+          {/* <div className="text-[11px] text-[var(--text-muted)] mb-1">
             Workspace &rsaquo; Meetings &rsaquo; Ingestion &amp; Audio Pipeline
-          </div>
+          </div> */}
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
             Upload Meeting Audio
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)] max-w-2xl">
-            Upload MP3, WAV, M4A, OGG, or FLAC recordings to PostgreSQL for Groq Whisper Large V3 Turbo
-            transcription, Gemini synthesis, and Qdrant RAG indexing.
+            Upload MP3, WAV, or M4A recordings to PostgreSQL for Groq Whisper Large V3 Turbo transcription.
           </p>
         </div>
 
@@ -215,7 +215,7 @@ export function UploadPage() {
       <input
         ref={inputRef}
         type="file"
-        accept=".mp3,.wav,.m4a,.ogg,.flac,audio/*"
+        accept=".mp3,.wav,.m4a,audio/*"
         className="sr-only"
         onChange={(e) => handleFilePick(e.target.files?.[0])}
       />
@@ -241,18 +241,18 @@ export function UploadPage() {
             setDragOver(false)
             handleFilePick(e.dataTransfer.files?.[0])
           }}
-          className={`rounded-2xl border-2 border-dashed p-10 text-center transition-colors ${
-            dragOver
-              ? 'border-[var(--color-purple)] bg-[var(--color-purple-muted)]'
-              : 'border-[var(--border-strong)] bg-[var(--bg-card)]'
-          }`}
+          className={`rounded-2xl border-2 border-dashed p-10 text-center transition-colors ${dragOver
+            ? 'border-[var(--color-purple)] bg-[var(--color-purple-muted)]'
+            : 'border-[var(--border-strong)] bg-[var(--bg-card)]'
+            }`}
+          onClick={() => inputRef.current?.click()}
         >
           <UploadCloud className="mx-auto h-10 w-10 text-[var(--color-purple)]" />
           <h2 className="mt-3 text-base font-semibold text-[var(--text-primary)]">
             Drop meeting audio file here to start ingestion
           </h2>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Supported formats: MP3, WAV, M4A, OGG, FLAC • Maximum file size 100 MB
+            Supported formats: MP3, WAV, M4A • Maximum file size 100 MB
           </p>
           <button
             type="button"
@@ -326,17 +326,19 @@ export function UploadPage() {
                 <label htmlFor="up-lang" className="block text-[11px] text-[var(--text-muted)] mb-1">
                   Language
                 </label>
-                <select
+                <SelectField
+                  icon={Globe}
+                  wrapperClassName="w-full"
                   id="up-lang"
+                  name="language"
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  className="tn-input text-xs"
                 >
                   <option value="auto">Auto Detect</option>
                   <option value="en">English (en)</option>
                   <option value="hi">Hindi (hi)</option>
                   <option value="mr">Marathi (mr)</option>
-                </select>
+                </SelectField>
               </div>
               <div className="flex items-end">
                 <button type="submit" disabled={uploading} className="tn-btn-primary w-full text-xs py-2.5">
@@ -354,7 +356,7 @@ export function UploadPage() {
             stages={stages}
             overallProgress={overallProgress}
             estimatedRemaining={jobInfo ? `Status: ${jobInfo.status}` : 'Ready to upload'}
-            onFastForward={() => {}}
+            onFastForward={() => { }}
             onRetryFailed={handleRetry}
             onOpenWorkspace={() => meetingId && navigate(`/meetings/${meetingId}`)}
           />
