@@ -193,3 +193,89 @@ def test_rag_refuses_fabricated_or_cross_user_citations(client, db_session):
     assert resp_a.status_code == 200
     assert resp_a.json()["grounded"] is False
     assert resp_a.json()["citations"] == []
+
+
+def test_rag_meeting_scope_filters_other_meetings_via_langchain_retriever(client, db_session):
+    headers_a, _ = register_and_get_headers(client, "scoped@talknotes.ai", "Scoped User")
+    user_a, meeting_a = _seed_meeting_segments(db_session, "scoped@talknotes.ai", "Meeting One")
+    _, meeting_b = _seed_meeting_segments(db_session, "scoped@talknotes.ai", "Meeting Two")
+
+    # Simulate vector store returning a chunk from meeting_b even though session is scoped to meeting_a
+    cross_meeting_hits = [
+        {
+            "text": "Our total marketing budget is ₹50,000.",
+            "metadata": {
+                "user_id": str(user_a.id),
+                "meeting_id": str(meeting_b.id),
+                "segment_ids": "seg_002",
+            },
+            "score": 0.96,
+        }
+    ]
+    with patch("app.services.rag_service.embed_query", return_value=[0.1, 0.2]), patch(
+        "app.services.rag_service.query_user_vectors", return_value=cross_meeting_hits
+    ):
+        resp = client.post(
+            f"/api/v1/chat/meetings/{meeting_a.id}/ask",
+            headers=headers_a,
+            json={"question": "What was the marketing budget?"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["grounded"] is False
+    assert resp.json()["answer"] == "This was not discussed in the recording."
+    assert resp.json()["citations"] == []
+
+
+def test_rag_allows_llm_response_for_greetings_only(client, db_session):
+    headers, _ = register_and_get_headers(client, "greet@talknotes.ai", "Greet User")
+    user, meeting = _seed_meeting_segments(db_session, "greet@talknotes.ai", "Greeting Sync")
+
+    with patch("app.services.rag_service.get_llm_client") as mock_llm:
+        mock_llm.return_value.generate_structured.return_value = ChatbotAIOutput(
+            answer="Hello! Ask me anything about Greeting Sync.",
+            grounded=False,
+            used_segment_ids=[],
+        )
+        greet_resp = client.post(
+            f"/api/v1/chat/meetings/{meeting.id}/ask",
+            headers=headers,
+            json={"question": "hii"},
+        )
+
+    assert greet_resp.status_code == 200
+    assert greet_resp.json()["grounded"] is False
+    assert greet_resp.json()["citations"] == []
+    assert "hello" in greet_resp.json()["answer"].lower()
+
+    # Non-greeting general knowledge question ("hi, what is the capital of France?")
+    # must NOT be treated as a greeting and must stay strictly grounded.
+    real_hit = [
+        {
+            "text": "Our total marketing budget is ₹50,000.",
+            "metadata": {
+                "user_id": str(user.id),
+                "meeting_id": str(meeting.id),
+                "segment_ids": "seg_002",
+            },
+            "score": 0.91,
+        }
+    ]
+    with patch("app.services.rag_service.embed_query", return_value=[0.1, 0.2]), patch(
+        "app.services.rag_service.query_user_vectors", return_value=real_hit
+    ), patch("app.services.rag_service.get_llm_client") as mock_llm:
+        mock_llm.return_value.generate_structured.return_value = ChatbotAIOutput(
+            answer="Paris is the capital of France.",
+            grounded=False,
+            used_segment_ids=[],
+        )
+        non_greet_resp = client.post(
+            f"/api/v1/chat/meetings/{meeting.id}/ask",
+            headers=headers,
+            json={"question": "hi, what is the capital of France?"},
+        )
+
+    assert non_greet_resp.status_code == 200
+    assert non_greet_resp.json()["grounded"] is False
+    assert non_greet_resp.json()["answer"] == "This was not discussed in the recording."
+    assert non_greet_resp.json()["citations"] == []

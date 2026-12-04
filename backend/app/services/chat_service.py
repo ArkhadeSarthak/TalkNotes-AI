@@ -18,11 +18,12 @@ def create_chat_session(
     if payload.meeting_id is not None:
         get_owned_meeting(db, meeting_id=payload.meeting_id, user=user)
 
+    effective_scope = "meeting" if (payload.scope == "meeting" and payload.meeting_id is not None) else "all"
     session = ChatSession(
         user_id=user.id,
-        meeting_id=payload.meeting_id,
+        meeting_id=payload.meeting_id if effective_scope == "meeting" else None,
         title=payload.title.strip() or "New Query Session",
-        scope=payload.scope,
+        scope=effective_scope,
     )
     db.add(session)
     db.commit()

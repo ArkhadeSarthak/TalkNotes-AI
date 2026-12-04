@@ -16,6 +16,8 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 T = TypeVar("T", bound=BaseModel)
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
+_COOLDOWN_SECONDS = 300.0
 
 
 def load_prompt(name: str) -> str:
@@ -50,11 +52,23 @@ class GeminiLLMClient:
         settings = get_settings()
         self.api_key = (api_key if api_key is not None else settings.GEMINI_API_KEY).strip()
         self.model = (model or settings.GEMINI_MODEL).strip()
+        raw_fallbacks = getattr(settings, "GEMINI_FALLBACK_MODELS", "") or ""
+        self.fallback_models = [
+            m.strip()
+            for m in raw_fallbacks.split(",")
+            if m.strip() and m.strip() != self.model
+        ]
         self.base_url = (base_url or settings.GEMINI_BASE_URL).strip().rstrip("/")
         self.timeout = settings.GEMINI_TIMEOUT_SECONDS
 
     def is_available(self) -> bool:
         return bool(self.api_key and self.model)
+
+    def candidate_models(self) -> list[str]:
+        now = time.monotonic()
+        ordered = [self.model, *self.fallback_models]
+        active = [m for m in ordered if _MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= now]
+        return active or ordered
 
     def generate_structured(
         self,
@@ -69,42 +83,52 @@ class GeminiLLMClient:
             )
 
         last_error: Exception | None = None
-        prompt_text = user_content
-
-        for attempt in range(max_retries + 1):
-            try:
-                raw_json = self._chat_json(system_prompt, prompt_text)
-                return _validate_structured_response(raw_json, schema)
-            except (json.JSONDecodeError, ValidationError, ValueError) as exc:
-                last_error = exc
-                logger.warning(
-                    "Gemini structured output validation failed (attempt %s): %s",
-                    attempt + 1,
-                    exc,
-                )
-                prompt_text = (
-                    f"{user_content}\n\n"
-                    f"Previous output failed JSON schema validation ({exc}). "
-                    f"Return ONLY valid JSON matching the required schema."
-                )
-            except _TransientGeminiError as exc:
-                last_error = exc
-                logger.warning("Gemini transient error (attempt %s): %s", attempt + 1, exc)
-                if attempt < max_retries:
-                    time.sleep(0.75 * (attempt + 1))
-                    continue
-                raise ServiceUnavailableError(str(exc)) from exc
-            except httpx.HTTPError as exc:
-                raise ServiceUnavailableError(
-                    f"Unable to reach Gemini API for model '{self.model}'."
-                ) from exc
+        for current_model in self.candidate_models():
+            prompt_text = user_content
+            for attempt in range(max_retries + 1):
+                try:
+                    raw_json = self._chat_json(system_prompt, prompt_text, model_name=current_model)
+                    return _validate_structured_response(raw_json, schema)
+                except (json.JSONDecodeError, ValidationError, ValueError) as exc:
+                    last_error = exc
+                    logger.warning(
+                        "Gemini structured output validation failed for %s (attempt %s): %s",
+                        current_model,
+                        attempt + 1,
+                        exc,
+                    )
+                    prompt_text = (
+                        f"{user_content}\n\n"
+                        f"Previous output failed JSON schema validation ({exc}). "
+                        f"Return ONLY valid JSON matching the required schema."
+                    )
+                except _TransientGeminiError as exc:
+                    last_error = exc
+                    logger.warning(
+                        "Gemini transient/quota error for %s (attempt %s): %s",
+                        current_model,
+                        attempt + 1,
+                        exc,
+                    )
+                    if exc.status_code in {404, 429}:
+                        _MODEL_COOLDOWN_UNTIL[current_model] = time.monotonic() + _COOLDOWN_SECONDS
+                        break
+                    if attempt < max_retries:
+                        time.sleep(0.5 * (attempt + 1))
+                        continue
+                    break
+                except httpx.HTTPError as exc:
+                    last_error = exc
+                    logger.warning("Unable to reach Gemini API for model '%s': %s", current_model, exc)
+                    break
 
         raise ServiceUnavailableError(
-            f"Gemini failed to produce valid structured output after {max_retries + 1} attempts: {last_error}"
+            f"Gemini failed to produce valid structured output across candidate models: {last_error}"
         )
 
-    def _chat_json(self, system_prompt: str, user_content: str) -> str:
-        url = f"{self.base_url}/models/{self.model}:generateContent"
+    def _chat_json(self, system_prompt: str, user_content: str, *, model_name: str | None = None) -> str:
+        target_model = model_name or self.model
+        url = f"{self.base_url}/models/{target_model}:generateContent"
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_content}]}],
@@ -122,9 +146,10 @@ class GeminiLLMClient:
             json=payload,
             timeout=self.timeout,
         )
-        if resp.status_code in {429, 500, 502, 503, 504}:
+        if resp.status_code in {404, 429, 500, 502, 503, 504}:
             raise _TransientGeminiError(
-                f"Gemini model '{self.model}' is temporarily unavailable ({resp.status_code})."
+                f"Gemini model '{target_model}' is unavailable ({resp.status_code}).",
+                status_code=resp.status_code,
             )
         if resp.status_code >= 400:
             raise ServiceUnavailableError(
@@ -143,7 +168,9 @@ class GeminiLLMClient:
 
 
 class _TransientGeminiError(Exception):
-    pass
+    def __init__(self, message: str, status_code: int = 503):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class OllamaLLMClient:

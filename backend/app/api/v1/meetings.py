@@ -1,11 +1,14 @@
 import logging
 import threading
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.core.exceptions import NotFoundError
 from app.core.rate_limit import rate_limit_upload
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -115,6 +118,26 @@ def get_meeting(
     db: Session = Depends(get_db),
 ):
     return meeting_service.get_owned_meeting(db, meeting_id=meeting_id, user=current_user)
+
+
+@router.get("/{meeting_id}/audio")
+def stream_meeting_audio(
+    meeting_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    meeting = meeting_service.get_owned_meeting(db, meeting_id=meeting_id, user=current_user)
+    audio_file = meeting.audio_file
+    if not audio_file or not audio_file.storage_path:
+        raise NotFoundError("Audio file not found for this meeting.")
+    audio_path = Path(audio_file.storage_path)
+    if not audio_path.is_file():
+        raise NotFoundError("Stored audio file is missing on disk.")
+    return FileResponse(
+        path=str(audio_path),
+        media_type=audio_file.mime_type or "audio/mpeg",
+        filename=audio_file.original_filename,
+    )
 
 
 @router.put("/{meeting_id}", response_model=MeetingOut)

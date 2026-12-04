@@ -1,18 +1,16 @@
 import { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, CheckCircle2, ChevronRight, Menu, Mic, Sparkles } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { Bell, CheckCircle2, Menu, Mic } from 'lucide-react'
 import { SpeakerAvatar } from '../common/SpeakerAvatar'
 import { StatusBadge } from '../common/StatusBadge'
 import { useAuth } from '../../hooks/useAppState'
 
-const ROUTE_BREADCRUMBS = {
-  '/': ['Workspace', 'Recordings', 'Weekly Product Strategy'],
-  '/upload': ['Workspace', 'Recordings', 'Upload Recording'],
-  '/meetings': ['Workspace', 'Meetings', 'Q3 Product Roadmap'],
-  '/assistant': ['Workspace', 'Intelligence', 'TalkNotes AI Assistant'],
-  '/search': ['Workspace', 'Knowledge Graph', 'Semantic Search'],
-  '/voice': ['Workspace', 'Voice Enclave', 'Voice Intelligence Session'],
-  '/settings': ['Workspace', 'Configuration', 'Settings & Workspace Control'],
+const ROUTE_TITLES = {
+  '/': 'Dashboard',
+  '/upload': 'Upload Recording',
+  '/meetings': 'All Meetings',
+  '/assistant': 'AI Assistant',
+  '/settings': 'Settings',
 }
 
 const NOTIFICATIONS = [
@@ -38,20 +36,21 @@ const NOTIFICATIONS = [
 
 export function TopNavbar({ onOpenMobileMenu }) {
   const location = useLocation()
-  const navigate = useNavigate()
   const { user } = useAuth()
   const [notifOpen, setNotifOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(NOTIFICATIONS.length)
 
   const matchedKey =
-    Object.keys(ROUTE_BREADCRUMBS)
+    Object.keys(ROUTE_TITLES)
       .filter((k) => (k === '/' ? location.pathname === '/' : location.pathname.startsWith(k)))
       .sort((a, b) => b.length - a.length)[0] || '/'
-  const crumbs = ROUTE_BREADCRUMBS[matchedKey]
+  const pageTitle = location.pathname.startsWith('/meetings/')
+    ? 'Meeting Workspace'
+    : ROUTE_TITLES[matchedKey]
 
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/90 px-4 sm:px-6 backdrop-blur-md">
-      {/* Left: Mobile Drawer Button + Breadcrumbs */}
+      {/* Left: Mobile Drawer Button + Single Page Heading */}
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
@@ -62,22 +61,9 @@ export function TopNavbar({ onOpenMobileMenu }) {
           <Menu className="h-4 w-4" />
         </button>
 
-        <nav aria-label="Breadcrumb" className="hidden sm:flex items-center gap-1.5 text-xs min-w-0">
-          {crumbs.map((crumb, index) => (
-            <span key={crumb} className="flex items-center gap-1.5 min-w-0">
-              {index > 0 && <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />}
-              <span
-                className={`truncate ${
-                  index === crumbs.length - 1
-                    ? 'font-medium text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)]'
-                }`}
-              >
-                {crumb}
-              </span>
-            </span>
-          ))}
-        </nav>
+        <span className="hidden sm:inline-block truncate text-sm font-semibold text-[var(--text-primary)]">
+          {pageTitle}
+        </span>
       </div>
 
       {/* Right: Sync Status + Bell + New Recording + Avatar */}
@@ -137,15 +123,6 @@ export function TopNavbar({ onOpenMobileMenu }) {
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => navigate('/voice')}
-          className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-[var(--color-purple)]" />
-          <span>Voice AI</span>
-        </button>
 
         <Link to="/upload" className="tn-btn-primary text-xs py-2 px-3">
           <Mic className="h-3.5 w-3.5" />

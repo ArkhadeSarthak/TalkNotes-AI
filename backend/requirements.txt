@@ -24,13 +24,17 @@ redis>=8.2.0
 # PDF Exports
 reportlab>=5.1.3
 
-# Embeddings, Vector DB & Optional Speaker Diarization
+# Embeddings, Vector DB, LangChain RAG & Optional Speaker Diarization
 sentence-transformers>=3.3.0
 chromadb>=0.5.20
+langchain>=1.5.2
+langchain-core>=1.9.0
+langchain-google-genai>=4.5.4
 pyannote.audio>=3.3.0
+
+# Voice TTS (Cartesia)
+cartesia>=5.2.0
 
 # Testing
 pytest>=9.2.0
 pytest-asyncio>=1.5.0
-
-cartesia 

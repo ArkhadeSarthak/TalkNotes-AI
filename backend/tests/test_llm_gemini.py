@@ -91,3 +91,47 @@ def test_gemini_missing_api_key_raises_503(monkeypatch):
     except ServiceUnavailableError as exc:
         assert exc.status_code == 503
 
+
+def test_gemini_falls_back_on_quota_429(monkeypatch):
+    llm_module._MODEL_COOLDOWN_UNTIL.clear()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setattr(settings, "GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-2.5-flash")
+
+    called_urls: list[str] = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = json.dumps(payload)
+
+        def json(self):
+            return self._payload
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        called_urls.append(url)
+        if "gemini-4-hydrogen" in url:
+            return FakeResp(429, {"error": {"code": 429, "message": "Quota exceeded"}})
+        valid_payload = {
+            "summary": ["P1", "P2", "P3", "P4", "P5"],
+            "executive_overview": "Fallback succeeded.",
+        }
+        return FakeResp(
+            200,
+            {"candidates": [{"content": {"parts": [{"text": json_module.dumps(valid_payload)}]}}]},
+        )
+
+    import json as json_module
+
+    monkeypatch.setattr(llm_module.httpx, "post", fake_post)
+    client = GeminiLLMClient()
+    out = client.generate_structured("sys", "user", SummaryAIOutput)
+    assert out.executive_overview == "Fallback succeeded."
+    assert len(called_urls) == 2
+    assert "gemini-4-hydrogen" in called_urls[0]
+    assert "gemini-3.5-flash-lite" in called_urls[1]
+    llm_module._MODEL_COOLDOWN_UNTIL.clear()
+
