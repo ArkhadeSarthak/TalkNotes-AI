@@ -7,7 +7,12 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.core.exceptions import BadRequestError, ConflictError, UnauthorizedError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -176,4 +181,67 @@ def reset_password(db: Session, *, token: str, new_password: str) -> None:
     db.add(user)
     db.add(record)
     db.commit()
+
+
+def login_with_google(db: Session, *, credential: str) -> dict:
+    """Verify a Google Identity Services ID token and sign in or register the user."""
+    settings = get_settings()
+    client_id = settings.GOOGLE_CLIENT_ID.strip()
+    if not client_id:
+        raise ServiceUnavailableError(
+            "Google Sign-In is not configured (set GOOGLE_CLIENT_ID in backend/.env)."
+        )
+
+    try:
+        from google.auth.transport import requests as google_requests  # type: ignore
+        from google.oauth2 import id_token as google_id_token  # type: ignore
+
+        claims = google_id_token.verify_oauth2_token(
+            credential,
+            google_requests.Request(),
+            audience=client_id,
+        )
+    except Exception as exc:
+        raise UnauthorizedError("Invalid or expired Google credential.") from exc
+
+    issuer = str(claims.get("iss") or "")
+    if issuer not in {"accounts.google.com", "https://accounts.google.com"}:
+        raise UnauthorizedError("Invalid Google token issuer.")
+    if not claims.get("email_verified"):
+        raise UnauthorizedError("Google account email is not verified.")
+
+    normalized_email = str(claims.get("email") or "").strip().lower()
+    if not normalized_email:
+        raise UnauthorizedError("Google token did not include an email address.")
+
+    picture = str(claims.get("picture") or "").strip() or None
+    full_name = str(claims.get("name") or normalized_email.split("@")[0]).strip()[:150]
+
+    user = db.scalar(select(User).where(User.email == normalized_email))
+    if user:
+        if not user.is_active:
+            raise UnauthorizedError("This account has been deactivated.")
+        if picture and not user.avatar_url:
+            user.avatar_url = picture
+            db.add(user)
+            db.flush()
+    else:
+        user = User(
+            email=normalized_email,
+            full_name=full_name or "TalkNotes User",
+            job_role="Product Lead",
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            avatar_url=picture,
+            preferences={
+                "default_summary_style": "Overview Executive Summary",
+                "transcription_model": "Whisper v3 Turbo HD",
+                "speaker_diarization": True,
+                "audio_stem_preservation": False,
+                "primary_language": "en",
+            },
+        )
+        db.add(user)
+        db.flush()
+
+    return _issue_tokens(db, user)
 

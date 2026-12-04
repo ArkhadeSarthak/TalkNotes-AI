@@ -121,3 +121,32 @@ def test_transcription_summary_actions_decisions_pipeline(client, db_session):
     assert upd_act.json()["completed"] is True
     assert upd_act.json()["status"] == "completed"
 
+
+def test_acoustic_diarization_separates_distinct_speakers(tmp_path):
+    import struct
+    import wave
+    import numpy as np
+    from app.ai.diarization import AcousticDiarizationProvider
+
+    wav_path = tmp_path / "two_speakers.wav"
+    sr = 16000
+    t = np.linspace(0, 1.0, sr, endpoint=False)
+    tone1 = (0.4 * np.sin(2 * np.pi * 220 * t) * 32767).astype(np.int16)
+    tone2 = (0.4 * np.sin(2 * np.pi * 2000 * t) * 32767).astype(np.int16)
+    samples = np.concatenate([tone1, tone2])
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(struct.pack("<" + "h" * samples.size, *samples.tolist()))
+
+    segs = [
+        TranscribedSegment(0.0, 1.0, "Hello from speaker one.", 0.98, "en"),
+        TranscribedSegment(1.0, 2.0, "Reply from speaker two.", 0.98, "en"),
+    ]
+    turns = AcousticDiarizationProvider().diarize(wav_path, segments=segs)
+    assert turns is not None
+    assert len(turns) == 2
+    assert turns[0].speaker_label == "Speaker 1"
+    assert turns[1].speaker_label == "Speaker 2"
+

@@ -5,3 +5,5 @@ node_modules/
 uploads/ 
 
 chroma_db/
+tests/tts_outputs/
+tests/stt_outputs/

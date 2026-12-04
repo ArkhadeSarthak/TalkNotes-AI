@@ -1,13 +1,16 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.core.rate_limit import rate_limit_auth
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.auth import (
+    AuthProvidersResponse,
     ChangePasswordRequest,
     ForgotPasswordRequest,
+    GoogleLoginRequest,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
@@ -41,6 +44,17 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit_auth)])
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     return auth_service.login_user(db, email=payload.email, password=payload.password)
+
+
+@router.get("/providers", response_model=AuthProvidersResponse)
+def auth_providers():
+    client_id = get_settings().GOOGLE_CLIENT_ID.strip()
+    return AuthProvidersResponse(google_enabled=bool(client_id), google_client_id=client_id)
+
+
+@router.post("/google", response_model=TokenResponse, dependencies=[Depends(rate_limit_auth)])
+def google_login(payload: GoogleLoginRequest, db: Session = Depends(get_db)):
+    return auth_service.login_with_google(db, credential=payload.credential)
 
 
 @router.post("/refresh", response_model=TokenResponse, dependencies=[Depends(rate_limit_auth)])

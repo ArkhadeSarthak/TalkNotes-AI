@@ -13,7 +13,7 @@ import {
   Sparkles,
   Wand2,
 } from 'lucide-react'
-import { GoogleIcon } from '../../components/auth/GoogleIcon'
+import { GoogleSignInButton } from '../../components/auth/GoogleSignInButton'
 import {
   cardGridStagger,
   errorBannerMotion,
@@ -101,14 +101,6 @@ export function LoginPage() {
     } catch (err) {
       setFormError(err.message || 'Authentication failed.')
     }
-  }
-
-  const handleSSO = (provider) => {
-    addToast({
-      title: `${provider === 'google' ? 'Google Workspace' : 'SAML / Okta SSO'} not configured`,
-      description: 'Use work email & password authentication for this deployment.',
-      tone: 'info',
-    })
   }
 
   return (
@@ -350,17 +342,13 @@ export function LoginPage() {
             </div>
 
             {/* Google SSO Button */}
-            <motion.button
-              type="button"
-              onClick={() => handleSSO('google')}
-              disabled={loading}
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.985 }}
+            <GoogleSignInButton
+              label="Continue with Google"
               className="login-google-btn"
-            >
-              <GoogleIcon />
-              <span>Continue with Google</span>
-            </motion.button>
+              rememberMe={rememberMe}
+              onSuccess={() => navigate('/')}
+              onError={(msg) => setFormError(msg)}
+            />
 
             <p className="flex items-center justify-center gap-1.5 pt-1 text-[10px] text-[var(--text-muted)]">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-green)]" />

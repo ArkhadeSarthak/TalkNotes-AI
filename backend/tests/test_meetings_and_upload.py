@@ -95,16 +95,18 @@ def test_probe_mp3_metadata_without_ffprobe(tmp_path):
 
 def test_upload_dispatches_eager_pipeline_in_background_thread(client):
     from types import SimpleNamespace
+    from unittest.mock import MagicMock
 
     headers, _ = register_and_get_headers(client, "async_eager@talknotes.ai")
     wav_bytes = build_valid_wav_bytes(0.4)
+    mock_thread_cls = MagicMock()
 
     with (
         patch(
             "app.api.v1.meetings.get_settings",
             return_value=SimpleNamespace(CELERY_TASK_ALWAYS_EAGER=True, APP_ENV="development"),
         ),
-        patch("app.api.v1.meetings.threading.Thread") as mock_thread_cls,
+        patch("app.api.v1.meetings.threading", SimpleNamespace(Thread=mock_thread_cls)),
     ):
         up = client.post(
             "/api/v1/meetings/upload",

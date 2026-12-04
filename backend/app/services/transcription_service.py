@@ -6,7 +6,7 @@ from pathlib import Path
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.ai.diarization import PyannoteDiarizationProvider
+from app.ai.diarization import AcousticDiarizationProvider, PyannoteDiarizationProvider
 from app.ai.stt import TranscribedSegment, get_stt_provider
 from app.models.meeting import Meeting
 from app.models.speaker import Speaker
@@ -54,13 +54,16 @@ def transcribe_meeting_audio(
         )
 
         turns = None
-        if PyannoteDiarizationProvider.is_configured():
-            diar_wav = (
-                source_path
-                if source_path.suffix.lower() == ".wav"
-                else convert_to_16k_mono_wav(source_path, work_dir)
-            )
-            turns = run_optional_diarization(diar_wav)
+        if PyannoteDiarizationProvider.is_configured() or AcousticDiarizationProvider.is_available():
+            try:
+                diar_wav = (
+                    source_path
+                    if source_path.suffix.lower() == ".wav"
+                    else convert_to_16k_mono_wav(source_path, work_dir)
+                )
+                turns = run_optional_diarization(diar_wav, segments=collected)
+            except Exception:
+                turns = None
 
         if detected_language and meeting.language == "auto":
             meeting.language = detected_language

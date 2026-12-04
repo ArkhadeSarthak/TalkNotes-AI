@@ -52,6 +52,17 @@ export function AuthProvider({ children }) {
     }
   }
 
+  const loginWithGoogle = async (payload) => {
+    setLoading(true)
+    try {
+      const data = await authService.loginWithGoogle(payload)
+      setSession({ user: data.user, token: data.access_token })
+      return data
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const updateProfile = (nextUser) => {
     authService.persistUser(nextUser)
     setSession((prev) => (prev ? { ...prev, user: nextUser } : prev))
@@ -69,6 +80,7 @@ export function AuthProvider({ children }) {
         isAuthenticated,
         loading,
         login,
+        loginWithGoogle,
         register,
         updateProfile,
         logout,

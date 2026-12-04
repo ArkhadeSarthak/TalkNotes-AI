@@ -15,7 +15,7 @@ import {
   Star,
   User,
 } from 'lucide-react'
-import { GoogleIcon } from '../../components/auth/GoogleIcon'
+import { GoogleSignInButton } from '../../components/auth/GoogleSignInButton'
 import {
   cardGridStagger,
   errorBannerMotion,
@@ -457,23 +457,11 @@ export function RegisterPage() {
           </div>
 
           {/* Google SSO Button */}
-          <motion.button
-            type="button"
-            onClick={() =>
-              addToast({
-                title: 'Google Workspace SSO not configured',
-                description: 'Create an account with your work email above.',
-                tone: 'info',
-              })
-            }
-            disabled={loading}
-            whileHover={{ y: -1 }}
-            whileTap={{ scale: 0.985 }}
+          <GoogleSignInButton
+            label="Sign up with Google"
             className="reg-google-btn"
-          >
-            <GoogleIcon />
-            <span>Sign up with Google</span>
-          </motion.button>
+            onSuccess={() => navigate('/')}
+          />
 
           <p className="text-center text-xs text-[var(--text-secondary)] pt-0.5">
             Already have an account?{' '}
