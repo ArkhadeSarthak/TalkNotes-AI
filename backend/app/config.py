@@ -35,7 +35,10 @@ class Settings(BaseSettings):
     # LLM configuration (gemini | ollama)
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_FALLBACK_MODELS: str = (
+        "gemini-2.5-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3-flash-preview"
+    )
     GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
     GEMINI_TIMEOUT_SECONDS: int = 120
 

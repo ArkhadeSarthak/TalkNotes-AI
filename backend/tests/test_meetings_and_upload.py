@@ -50,8 +50,14 @@ def test_meeting_crud_upload_and_user_isolation(client):
 
     # User B cannot access User A's meeting or job (403 Forbidden)
     assert client.get(f"/api/v1/meetings/{meeting_id}", headers=headers_b).status_code == 403
+    assert client.get(f"/api/v1/meetings/{meeting_id}/audio", headers=headers_b).status_code == 403
     assert client.get(f"/api/v1/jobs/{job_id}", headers=headers_b).status_code == 403
     assert client.delete(f"/api/v1/meetings/{meeting_id}", headers=headers_b).status_code == 403
+
+    # User A can stream own meeting audio
+    audio_resp = client.get(f"/api/v1/meetings/{meeting_id}/audio", headers=headers_a)
+    assert audio_resp.status_code == 200
+    assert audio_resp.content == wav_bytes
 
     # User A lists, updates, and deletes
     lst = client.get("/api/v1/meetings?search=Marketing", headers=headers_a)

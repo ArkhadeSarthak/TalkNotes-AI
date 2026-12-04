@@ -1,15 +1,30 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Calendar, CheckCircle2, Clock, Sparkles, Users } from 'lucide-react'
 import { GlassCard } from '../common/GlassCard'
 import { SpeakerAvatar } from '../common/SpeakerAvatar'
 import { StatusBadge } from '../common/StatusBadge'
 
 export function MeetingCard({ meeting, expanded = false }) {
+  const navigate = useNavigate()
   const boxTitle = meeting.highlightBoxTitle || 'AI EXECUTIVE SYNTHESIS'
   const actionCount = meeting.actionItems?.length || (meeting.id === 'rec_8f99d10' ? 6 : 3)
+  const workspacePath = `/meetings/${meeting.id}`
 
   return (
-    <GlassCard hoverable className="p-4 sm:p-5 space-y-3.5">
+    <GlassCard
+      hoverable
+      role="link"
+      tabIndex={0}
+      aria-label={`Open ${meeting.title} workspace`}
+      onClick={() => navigate(workspacePath)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault()
+          navigate(workspacePath)
+        }
+      }}
+      className="group p-4 sm:p-5 space-y-3.5 cursor-pointer"
+    >
       {/* Header Row */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1.5">
@@ -40,6 +55,7 @@ export function MeetingCard({ meeting, expanded = false }) {
           {expanded || meeting.id === 'rec_7c21a04' ? (
             <Link
               to={`/assistant?meeting=${meeting.id}`}
+              onClick={(e) => e.stopPropagation()}
               className="tn-btn-secondary text-xs py-1.5 px-2.5"
             >
               <Sparkles className="h-3.5 w-3.5 text-[var(--color-purple)]" />
@@ -47,15 +63,13 @@ export function MeetingCard({ meeting, expanded = false }) {
             </Link>
           ) : null}
           <Link
-            to={`/meetings/${meeting.id}`}
-            className={
-              expanded
-                ? 'tn-btn-primary text-xs py-1.5 px-3'
-                : 'tn-btn-secondary text-xs py-1.5 px-3'
-            }
+            to={workspacePath}
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`Open ${meeting.title} workspace`}
+            title="Open Workspace"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)] transition-all group-hover:border-[var(--color-purple-border)] group-hover:text-[var(--color-purple)]"
           >
-            <span>Open Workspace</span>
-            {expanded && <ArrowRight className="h-3.5 w-3.5" />}
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
           </Link>
         </div>
       </div>

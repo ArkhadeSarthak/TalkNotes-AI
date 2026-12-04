@@ -1,18 +1,15 @@
 import { useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
-  AudioWaveform,
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
-  Cloud,
   LayoutGrid,
   LogOut,
   MessageSquareText,
   Mic,
   Moon,
   Plus,
-  Search,
   Settings,
   Sparkles,
   Sun,
@@ -32,17 +29,11 @@ export function AppSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMob
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
   const navItems = [
-    { to: '/', label: 'Overview', icon: LayoutGrid, exact: true },
+    { to: '/', label: 'Dashboard', icon: LayoutGrid, exact: true },
     { to: '/meetings', label: 'All Meetings', icon: MessageSquareText, badge: String(meetings.length || 24) },
     { to: '/assistant', label: 'AI Assistant', icon: Sparkles, statusDot: 'Active' },
-    { to: '/voice', label: 'Voice Session', icon: AudioWaveform },
-    { to: '/search', label: 'Search', icon: Search, shortcut: '⌘K' },
     { to: '/settings', label: 'Settings', icon: Settings },
   ]
-
-  const storagePct = user?.storageLimitHrs
-    ? Math.min(100, Number(((user.storageUsedHrs / user.storageLimitHrs) * 100).toFixed(1)))
-    : 42.8
 
   const handleLogout = async () => {
     await logout()
@@ -57,8 +48,14 @@ export function AppSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMob
       <div className="flex h-full flex-col justify-between bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] select-none">
         {/* Top Section */}
         <div className="p-3.5 space-y-4">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <NavLink to="/" onClick={onCloseMobile} className="min-w-0">
+          <div
+            className={
+              isCompact
+                ? 'flex flex-col items-center gap-2.5'
+                : 'flex items-center justify-between gap-2 px-1'
+            }
+          >
+            <NavLink to="/" onClick={onCloseMobile} className={isCompact ? 'shrink-0' : 'min-w-0'}>
               <BrandLogo compact={isCompact} />
             </NavLink>
 
@@ -177,31 +174,8 @@ export function AppSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMob
           </nav>
         </div>
 
-        {/* Bottom Storage, Theme & Profile */}
+        {/* Bottom Theme & Profile */}
         <div className="p-3.5 space-y-3 border-t border-[var(--border-subtle)]">
-          {!isCompact && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-3 space-y-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--text-secondary)] font-medium">Cloud Storage</span>
-                <span className="tn-font-mono font-semibold text-[var(--text-primary)]">
-                  {storagePct}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-card)]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#9177FF] to-[#77C8FF]"
-                  style={{ width: `${storagePct}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-                <span>
-                  {user?.storageUsedHrs ?? 42.8} hrs / {user?.storageLimitHrs ?? 100} hrs used
-                </span>
-                <Cloud className="h-3.5 w-3.5 text-[var(--color-green)]" />
-              </div>
-            </div>
-          )}
-
           {!isCompact && (
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] font-medium text-[var(--text-muted)]">Interface Theme</span>
@@ -251,18 +225,6 @@ export function AppSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMob
                 >
                   <Settings className="h-3.5 w-3.5" />
                   <span>Workspace Settings</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAccountMenuOpen(false)
-                    navigate('/voice')
-                    onCloseMobile?.()
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)]"
-                >
-                  <AudioWaveform className="h-3.5 w-3.5" />
-                  <span>Voice Intelligence Mode</span>
                 </button>
                 <div className="my-1 h-px bg-[var(--border-subtle)]" />
                 <button

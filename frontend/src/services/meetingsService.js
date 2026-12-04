@@ -195,6 +195,14 @@ export const meetingsService = {
     return data
   },
 
+  async fetchMeetingAudioBlobUrl(meetingId) {
+    const res = await apiClient.get(`/meetings/${meetingId}/audio`, {
+      responseType: 'blob',
+      timeout: 120000,
+    })
+    return URL.createObjectURL(res.data)
+  },
+
   async getJobStatus(jobId) {
     const { data } = await apiClient.get(`/jobs/${jobId}`)
     return data

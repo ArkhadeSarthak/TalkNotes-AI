@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react'
 import { formatTime } from '../../utils/time'
 import { AudioWaveform } from './AudioWaveform'
@@ -6,45 +6,132 @@ import { AudioWaveform } from './AudioWaveform'
 const SPEEDS = ['1.0x', '1.25x', '1.5x']
 
 export function AudioPlayer({
-  durationSeconds = 2712,
+  durationSeconds = 0,
   currentSeconds: controlledSeconds,
   onTimeChange,
   speakers = [],
   audioUrl = null,
   activeSpeakerHint,
 }) {
-  const [internalSeconds, setInternalSeconds] = useState(875) // 14:35 default like screenshot
+  const [internalSeconds, setInternalSeconds] = useState(0)
+  const [mediaDuration, setMediaDuration] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [speed, setSpeed] = useState('1.25x')
+  const [speed, setSpeed] = useState('1.0x')
   const [muted, setMuted] = useState(false)
 
+  const audioRef = useRef(null)
+  const lastReportedTimeRef = useRef(0)
+
+  const effectiveDuration = mediaDuration > 0 ? mediaDuration : durationSeconds
   const currentSeconds = controlledSeconds ?? internalSeconds
 
-  const updateSeconds = (next) => {
-    const clamped = Math.max(0, Math.min(durationSeconds, next))
+  const publishSeconds = (next) => {
+    const maxSec = effectiveDuration > 0 ? effectiveDuration : next
+    const clamped = Math.max(0, Math.min(maxSec, next))
+    lastReportedTimeRef.current = clamped
     if (onTimeChange) onTimeChange(clamped)
     else setInternalSeconds(clamped)
+    return clamped
   }
 
+  const seekTo = (next) => {
+    const clamped = publishSeconds(next)
+    if (audioRef.current && audioUrl && Number.isFinite(audioRef.current.duration)) {
+      audioRef.current.currentTime = clamped
+    }
+  }
+
+  // Apply playback speed & mute settings directly to <audio>
   useEffect(() => {
-    if (!isPlaying) return
-    const mult = parseFloat(speed)
-    const id = setInterval(() => {
-      updateSeconds(currentSeconds + mult)
+    const audio = audioRef.current
+    if (!audio) return
+    audio.playbackRate = parseFloat(speed) || 1.0
+    audio.muted = muted
+  }, [speed, muted, audioUrl])
+
+  // Apply external seeks (e.g., clicking a transcript segment timestamp)
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio || !audioUrl || controlledSeconds == null) return
+    if (Math.abs(controlledSeconds - lastReportedTimeRef.current) > 0.75) {
+      lastReportedTimeRef.current = controlledSeconds
+      if (audio.readyState >= 1) {
+        audio.currentTime = Math.max(0, controlledSeconds)
+      }
+    }
+  }, [controlledSeconds, audioUrl])
+
+  // Fallback timer only when no audio stream is loaded yet
+  useEffect(() => {
+    if (audioUrl || !isPlaying || effectiveDuration <= 0) return undefined
+    const mult = parseFloat(speed) || 1.0
+    const timer = window.setInterval(() => {
+      const next = lastReportedTimeRef.current + mult
+      if (next >= effectiveDuration) {
+        publishSeconds(effectiveDuration)
+        setIsPlaying(false)
+      } else {
+        publishSeconds(next)
+      }
     }, 1000)
-    return () => clearInterval(id)
+    return () => window.clearInterval(timer)
   })
 
-  const progress = durationSeconds > 0 ? currentSeconds / durationSeconds : 0
+  const togglePlay = async () => {
+    const audio = audioRef.current
+    if (!audio || !audioUrl) {
+      setIsPlaying((p) => !p)
+      return
+    }
+    if (isPlaying) {
+      audio.pause()
+      setIsPlaying(false)
+      return
+    }
+    try {
+      audio.playbackRate = parseFloat(speed) || 1.0
+      audio.muted = muted
+      await audio.play()
+      setIsPlaying(true)
+    } catch {
+      setIsPlaying(false)
+    }
+  }
+
+  const progress = effectiveDuration > 0 ? currentSeconds / effectiveDuration : 0
 
   return (
     <div className="tn-card p-3.5 sm:p-4 flex flex-col gap-3">
+      {audioUrl && (
+        <audio
+          ref={audioRef}
+          src={audioUrl}
+          preload="metadata"
+          className="hidden"
+          onLoadedMetadata={(e) => {
+            const audio = e.currentTarget
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+              setMediaDuration(audio.duration)
+            }
+            if (currentSeconds > 0) {
+              audio.currentTime = currentSeconds
+            }
+          }}
+          onTimeUpdate={(e) => {
+            publishSeconds(e.currentTarget.currentTime)
+          }}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onEnded={() => setIsPlaying(false)}
+        />
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Left playback controls */}
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => updateSeconds(currentSeconds - 10)}
+            onClick={() => seekTo(currentSeconds - 10)}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             aria-label="Rewind 10 seconds"
             title="Rewind 10s"
@@ -54,7 +141,7 @@ export function AudioPlayer({
 
           <button
             type="button"
-            onClick={() => setIsPlaying((p) => !p)}
+            onClick={togglePlay}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--color-purple)] text-white shadow-[0_0_16px_rgba(145,119,255,0.45)] hover:bg-[var(--color-purple-hover)] transition-colors"
             aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
           >
@@ -63,7 +150,7 @@ export function AudioPlayer({
 
           <button
             type="button"
-            onClick={() => updateSeconds(currentSeconds + 10)}
+            onClick={() => seekTo(currentSeconds + 10)}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             aria-label="Forward 10 seconds"
             title="Forward 10s"
@@ -73,7 +160,7 @@ export function AudioPlayer({
 
           <span className="ml-1 tn-font-mono text-xs font-medium text-[var(--text-primary)]">
             {formatTime(currentSeconds)}{' '}
-            <span className="text-[var(--text-muted)]">/ {formatTime(durationSeconds)}</span>
+            <span className="text-[var(--text-muted)]">/ {formatTime(effectiveDuration)}</span>
           </span>
 
           {activeSpeakerHint && (
@@ -126,11 +213,11 @@ export function AudioPlayer({
       </div>
 
       <AudioWaveform
-        audioUrl={audioUrl}
+        audioUrl={null}
         progress={progress}
         isPlaying={isPlaying}
         speakers={speakers}
-        onSeek={(ratio) => updateSeconds(Math.round(ratio * durationSeconds))}
+        onSeek={(ratio) => seekTo(ratio * effectiveDuration)}
       />
     </div>
   )

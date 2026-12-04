@@ -38,6 +38,7 @@ export function MeetingWorkspacePage() {
   const { addToast } = useToast()
 
   const [meeting, setMeeting] = useState(null)
+  const [audioBlobUrl, setAudioBlobUrl] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -77,6 +78,29 @@ export function MeetingWorkspacePage() {
       active = false
     }
   }, [loadWorkspace])
+
+  useEffect(() => {
+    if (!id) return undefined
+    let active = true
+    let createdUrl = null
+    meetingsService
+      .fetchMeetingAudioBlobUrl(id)
+      .then((url) => {
+        if (!active) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        createdUrl = url
+        setAudioBlobUrl(url)
+      })
+      .catch(() => {
+        if (active) setAudioBlobUrl(null)
+      })
+    return () => {
+      active = false
+      if (createdUrl) URL.revokeObjectURL(createdUrl)
+    }
+  }, [id])
 
   const switchTab = (tabId) => {
     setActiveTab(tabId)
@@ -251,7 +275,8 @@ export function MeetingWorkspacePage() {
 
       {/* Audio Player */}
       <AudioPlayer
-        durationSeconds={meeting.durationSeconds || 60}
+        audioUrl={audioBlobUrl}
+        durationSeconds={meeting.durationSeconds || 0}
         currentSeconds={currentSeconds}
         onTimeChange={setCurrentSeconds}
         speakers={meeting.speakers}

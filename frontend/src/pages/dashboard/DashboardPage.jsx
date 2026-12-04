@@ -1,35 +1,122 @@
-import { useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts'
 import {
   AlertTriangle,
   AudioLines,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Filter,
   FolderOpen,
+  Loader2,
   MessageSquareText,
-  Radio,
+  Play,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Upload,
+  X,
 } from 'lucide-react'
+import { CopyButton } from '../../components/common/CopyButton'
 import { GlassCard } from '../../components/common/GlassCard'
 import { StatCard } from '../../components/common/StatCard'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { MeetingCard } from '../../components/meetings/MeetingCard'
 import { useAuth, useMeetings, useToast } from '../../hooks/useAppState'
+import { searchService } from '../../services/searchService'
+
+const SEARCH_CATEGORIES = [
+  { id: 'all', label: 'All Results' },
+  { id: 'transcripts', label: 'Transcripts' },
+  { id: 'titles', label: 'Meetings' },
+]
 
 export function DashboardPage() {
   const { user } = useAuth()
   const { meetings, pendingActions, stats, loading, error, togglePendingAction } = useMeetings()
   const { addToast } = useToast()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const fileInputRef = useRef(null)
+  const searchInputRef = useRef(null)
 
   const [dragOver, setDragOver] = useState(false)
   const [sortLatest, setSortLatest] = useState(true)
   const [filterCompletedOnly, setFilterCompletedOnly] = useState(false)
+
+  const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '')
+  const [searchCategory, setSearchCategory] = useState('all')
+  const [searchLanguage, setSearchLanguage] = useState('all')
+  const [searchResults, setSearchResults] = useState([])
+  const [searchTotal, setSearchTotal] = useState(0)
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+
+  useEffect(() => {
+    if (searchParams.get('focusSearch') === '1') {
+      searchInputRef.current?.focus()
+      const next = new URLSearchParams(searchParams)
+      next.delete('focusSearch')
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim()
+    if (!trimmed) {
+      return
+    }
+    let active = true
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      setSearching(true)
+      setSearchError('')
+      searchService
+        .search({ query: trimmed, category: searchCategory, language: searchLanguage })
+        .then((res) => {
+          if (!active) return
+          setSearchResults(res.results)
+          setSearchTotal(res.totalMatches)
+        })
+        .catch((err) => {
+          if (active) setSearchError(err.message || 'Search failed.')
+        })
+        .finally(() => {
+          if (active) setSearching(false)
+        })
+    }, 220)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [searchQuery, searchCategory, searchLanguage])
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault()
+    const trimmed = searchQuery.trim()
+    if (!trimmed) {
+      setSearchResults([])
+      setSearchTotal(0)
+      setSearchError('')
+      return
+    }
+    setSearching(true)
+    setSearchError('')
+    searchService
+      .search({ query: trimmed, category: searchCategory, language: searchLanguage })
+      .then((res) => {
+        setSearchResults(res.results)
+        setSearchTotal(res.totalMatches)
+      })
+      .catch((err) => {
+        setSearchError(err.message || 'Search failed.')
+      })
+      .finally(() => {
+        setSearching(false)
+      })
+  }
 
   const firstName = (user?.name || 'there').split(' ')[0]
 
@@ -91,10 +178,6 @@ export function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" onClick={() => navigate('/voice')} className="tn-btn-secondary">
-            <Radio className="h-4 w-4 text-[var(--color-green)]" />
-            <span>Voice Assistant</span>
-          </button>
           <Link to="/upload" className="tn-btn-primary">
             <Upload className="h-4 w-4" />
             <span>Upload Recording</span>
@@ -110,6 +193,167 @@ export function DashboardPage() {
           {error}
         </div>
       )}
+
+      {/* Global Search Box */}
+      <GlassCard className="p-4 space-y-3">
+        <search>
+          <form onSubmit={handleSearchSubmit} className="space-y-3">
+            <label htmlFor="dashboard-global-search" className="sr-only">
+              Global search across meeting titles, summaries, and transcripts
+            </label>
+            <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[var(--color-purple-border)] bg-[var(--bg-input)] px-3.5 py-2 focus-within:border-[var(--color-purple)]">
+              <Search className="h-4 w-4 text-[var(--color-purple)] shrink-0" />
+              <input
+                ref={searchInputRef}
+                id="dashboard-global-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setSearchQuery(val)
+                  if (!val.trim()) {
+                    setSearchResults([])
+                    setSearchTotal(0)
+                    setSearchError('')
+                    setSearching(false)
+                  }
+                }}
+                placeholder="Global search across meeting titles, summaries, and spoken transcripts... (Ctrl+K)"
+                className="min-w-0 flex-1 bg-transparent text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('')
+                    setSearchResults([])
+                    setSearchTotal(0)
+                    setSearchError('')
+                    setSearching(false)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3 w-3" />
+                  <span>Clear</span>
+                </button>
+              )}
+              <button type="submit" className="tn-btn-primary text-xs py-1.5 px-3 shrink-0">
+                {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+                <span>Search</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {SEARCH_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSearchCategory(cat.id)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      searchCategory === cat.id
+                        ? 'border-transparent bg-[var(--color-purple)] text-white'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={searchLanguage}
+                onChange={(e) => setSearchLanguage(e.target.value)}
+                aria-label="Global search language filter"
+                className="tn-input w-auto py-1 text-[11px]"
+              >
+                <option value="all">All Languages</option>
+                <option value="en">English (en)</option>
+                <option value="hi">Hindi (hi)</option>
+                <option value="mr">Marathi (mr)</option>
+              </select>
+            </div>
+          </form>
+        </search>
+
+        {searchError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-muted)] px-3 py-2 text-xs text-[var(--color-error)]"
+          >
+            {searchError}
+          </div>
+        )}
+
+        {searchQuery.trim() && (
+          <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              {searching ? 'Searching PostgreSQL...' : `${searchTotal} global matches`}
+            </div>
+
+            {!searching && searchResults.length === 0 ? (
+              <p className="py-3 text-xs text-[var(--text-muted)]">
+                No matching meetings or transcript excerpts found for &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-80 overflow-y-auto [scrollbar-gutter:stable] overscroll-contain pr-1">
+                {searchResults.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-3 space-y-2 flex flex-col justify-between"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <StatusBadge tone={item.categoryKey === 'transcripts' ? 'cyan' : 'purple'}>
+                            {item.category}
+                          </StatusBadge>
+                          <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                            {item.meetingTitle}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-[10px] text-[var(--text-muted)]">{item.date}</span>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{item.excerpt}</p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-[var(--text-muted)]">
+                      <span>
+                        {item.speaker} • <span className="tn-font-mono">{item.timestamp}</span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <CopyButton
+                          text={`> ${item.excerpt}\n— ${item.speaker} (${item.timestamp})`}
+                          iconOnly
+                          label="Copy excerpt"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(
+                              item.ctaType === 'audio'
+                                ? `/meetings/${item.meetingId}?tab=transcript&t=${item.seconds}`
+                                : `/meetings/${item.meetingId}`
+                            )
+                          }
+                          className="tn-btn-secondary text-[11px] py-1 px-2"
+                        >
+                          {item.ctaType === 'audio' ? (
+                            <Play className="h-3 w-3" />
+                          ) : (
+                            <ExternalLink className="h-3 w-3" />
+                          )}
+                          <span>{item.ctaLabel}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </GlassCard>
 
       {/* 4 Stats Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -402,7 +646,7 @@ export function DashboardPage() {
             </div>
 
             <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
-              <span>Faster-Whisper + Ollama</span>
+              <span>Groq Whisper + Gemini RAG</span>
               <Link to="/assistant" className="text-[var(--color-purple)] hover:underline inline-flex items-center gap-1">
                 <Sparkles className="h-3 w-3" />
                 Ask AI

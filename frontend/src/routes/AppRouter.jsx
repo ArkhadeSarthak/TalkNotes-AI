@@ -23,8 +23,6 @@ const MeetingWorkspacePage = lazy(() =>
 const AssistantPage = lazy(() =>
   import('../pages/assistant/AssistantPage').then((m) => ({ default: m.AssistantPage }))
 )
-const SearchPage = lazy(() => import('../pages/search/SearchPage').then((m) => ({ default: m.SearchPage })))
-const VoicePage = lazy(() => import('../pages/voice/VoicePage').then((m) => ({ default: m.VoicePage })))
 const SettingsPage = lazy(() =>
   import('../pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 )
@@ -62,8 +60,6 @@ export function AppRouter() {
           <Route path="/meetings" element={<MeetingsListPage />} />
           <Route path="/meetings/:id" element={<MeetingWorkspacePage />} />
           <Route path="/assistant" element={<AssistantPage />} />
-          <Route path="/search" element={<SearchPage />} />
-          <Route path="/voice" element={<VoicePage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
 

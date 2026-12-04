@@ -3,15 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   Check,
-  ChevronRight,
-  Cpu,
   Lock,
   Monitor,
-  Palette,
-  Shield,
   Trash2,
   Upload,
-  User,
 } from 'lucide-react'
 import { GlassCard } from '../../components/common/GlassCard'
 import { Modal } from '../../components/common/Modal'
@@ -21,20 +16,12 @@ import { useAuth, useTheme, useToast } from '../../hooks/useAppState'
 import { authService } from '../../services/authService'
 import { settingsService } from '../../services/settingsService'
 
-const NAV_SECTIONS = [
-  { id: 'profile', label: 'Profile Settings', icon: User },
-  { id: 'appearance', label: 'Appearance & Theme', icon: Palette },
-  { id: 'ai-engine', label: 'AI & Audio Engine', icon: Cpu },
-  { id: 'security', label: 'Security & Account', icon: Shield },
-]
-
 export function SettingsPage() {
   const { user, updateProfile, logout } = useAuth()
   const { themeMode, setThemeMode, compactDensity, setCompactDensity } = useTheme()
   const { addToast } = useToast()
   const navigate = useNavigate()
 
-  const [activeNav, setActiveNav] = useState('profile')
   const [savedSettings, setSavedSettings] = useState(() => settingsService.loadSettings())
 
   const [name, setName] = useState(user?.name || '')
@@ -56,11 +43,6 @@ export function SettingsPage() {
     draftTheme !== themeMode ||
     draftCompact !== compactDensity ||
     JSON.stringify(aiSettings) !== JSON.stringify(savedSettings)
-
-  const scrollToSection = (id) => {
-    setActiveNav(id)
-    document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
 
   const handleSave = async () => {
     setSaving(true)
@@ -185,36 +167,8 @@ export function SettingsPage() {
         </StatusBadge>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-3 space-y-4 lg:sticky lg:top-20">
-          <GlassCard className="p-2.5 space-y-1">
-            {NAV_SECTIONS.map((sec) => {
-              const Icon = sec.icon
-              const active = activeNav === sec.id
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  onClick={() => scrollToSection(sec.id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-medium transition-colors ${
-                    active
-                      ? 'bg-[var(--color-purple-muted)] text-[var(--text-primary)] border border-[var(--color-purple-border)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-card-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className={`h-4 w-4 ${active ? 'text-[var(--color-purple)]' : ''}`} />
-                    <span>{sec.label}</span>
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                </button>
-              )
-            })}
-          </GlassCard>
-        </div>
-
-        <div className="lg:col-span-9 space-y-5">
-          {/* Profile */}
+      <div className="space-y-5">
+        {/* Profile */}
           <GlassCard id="settings-profile" className="p-5 sm:p-6 space-y-5">
             <h2 className="text-base font-semibold text-[var(--text-primary)]">Profile Settings</h2>
 
@@ -457,7 +411,6 @@ export function SettingsPage() {
               </button>
             </div>
           </GlassCard>
-        </div>
       </div>
 
       {isDirty && (

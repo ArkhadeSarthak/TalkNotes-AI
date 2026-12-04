@@ -14,15 +14,25 @@ export function AppLayout() {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        navigate('/search')
+        if (window.location.pathname !== '/') {
+          navigate('/?focusSearch=1')
+        } else {
+          document.getElementById('dashboard-global-search')?.focus()
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [navigate])
 
+  const isFixedViewportPage = location.pathname.startsWith('/assistant')
+
   return (
-    <div className="min-h-dvh bg-[var(--bg-main)] text-[var(--text-primary)] flex">
+    <div
+      className={`bg-[var(--bg-main)] text-[var(--text-primary)] flex ${
+        isFixedViewportPage ? 'min-h-dvh lg:h-dvh lg:overflow-hidden' : 'min-h-dvh'
+      }`}
+    >
       <AppSidebar
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed((c) => !c)}
@@ -31,13 +41,17 @@ export function AppLayout() {
       />
 
       <div
-        className={`flex min-w-0 flex-1 flex-col transition-[padding] duration-200 ${
+        className={`flex min-w-0 min-h-0 flex-1 flex-col transition-[padding] duration-200 ${
           collapsed ? 'lg:pl-[76px]' : 'lg:pl-64'
         }`}
       >
         <TopNavbar onOpenMobileMenu={() => setMobileOpen(true)} />
 
-        <main className="flex-1 px-4 py-5 sm:px-6 lg:px-7 max-w-[1600px] w-full mx-auto">
+        <main
+          className={`flex flex-1 flex-col min-h-0 px-4 py-5 sm:px-6 lg:px-7 max-w-[1600px] w-full mx-auto ${
+            isFixedViewportPage ? 'lg:overflow-hidden' : ''
+          }`}
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
@@ -45,6 +59,9 @@ export function AppLayout() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.18 }}
+              className={`flex flex-1 flex-col min-h-0 ${
+                isFixedViewportPage ? 'lg:overflow-hidden' : ''
+              }`}
             >
               <Outlet />
             </motion.div>
