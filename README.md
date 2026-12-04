@@ -9,9 +9,9 @@
 - **Audio Ingestion & Preprocessing**: Validates and ingests `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, and `.webm` recordings (up to 100 MB), extracts duration/sample-rate metadata (via `ffprobe` or pure-Python WAV/MP3 header parsing), and splits recordings larger than `24 MiB` into `<= 18 MiB` chunks before transcription.
 - **Speech-to-Text (`Groq Whisper Large V3 Turbo`)**: Fast, timestamped transcription with multi-chunk timestamp offset alignment and optional Pyannote speaker diarization (`PYANNOTE_ENABLED=true`).
 - **AI Synthesis (`Gemini` + `Ollama` fallback)**: Generates 5-point executive summaries, action items (owner, due date, priority, status), and decisions with verified transcript evidence IDs and automatic Gemini model fallback on quota/transient errors.
-- **LangChain Grounded RAG Assistant**: Uses **LangChain** (`BaseRetriever`, `ChatPromptTemplate`, LCEL, `ChatGoogleGenerativeAI`), `sentence-transformers` (`all-MiniLM-L6-v2`, 384-dim embeddings), and **Qdrant Cloud** (with optional ChromaDB fallback) to answer questions strictly from user-owned and optionally single-meeting-scoped transcript chunks, returning verified PostgreSQL segment citations—or explicitly reporting `"This was not discussed in the recording."` when absent (while permitting friendly conversational replies for standalone greetings).
-- **Voice AI & Spoken Summaries (`Cartesia Sonic 3.6`)**: Streamed text-to-speech playback for AI summaries, chat replies, and full voice-to-voice meeting Q&A (`/voice`).
-- **Workspace Management & Exports**: Argon2 + JWT authentication, Cloudinary avatar uploads, cross-meeting full-text/semantic search, interactive `WaveSurfer.js` audio playback synced to transcript timestamps, and ReportLab PDF exports.
+- **LangChain Grounded RAG Assistant**: Uses **LangChain** (`BaseRetriever`, `ChatPromptTemplate`, LCEL, `ChatGoogleGenerativeAI`), `sentence-transformers` (`all-MiniLM-L6-v2`, 384-dim embeddings), and **Qdrant Cloud** (with optional ChromaDB fallback) to answer questions strictly from user-owned and optionally single-meeting-scoped transcript chunks, with viewport-locked message scrolling, isolated per-session history, friendly conversational replies for greetings only, `"This was not discussed in the recording."` fallback when evidence is absent, and an interactive **Source Inspector** that plays the exact cited audio timestamp clip.
+- **Voice AI & Spoken Summaries (`Cartesia Sonic 3.6`)**: Streamed Cartesia TTS playback for AI summaries and chat replies, plus a voice-to-RAG modal popup (`VoiceAssistantModal`) triggered directly from the microphone button in the AI Assistant composer.
+- **Workspace Management & Exports**: Argon2 + JWT authentication, Cloudinary avatar uploads, embedded **Dashboard** global search (`Ctrl/Cmd + K` across meetings and transcripts), real uploaded audio streaming & seeking (`GET /api/v1/meetings/{id}/audio`) synced to transcript timestamps, clickable meeting cards, branded `SelectField` dropdowns, confirmation dialog before regenerating executive summaries, and ReportLab PDF exports.
 
 ---
 
@@ -68,9 +68,9 @@ talknotes-ai/
 │   └── README.md               # Backend-specific setup & troubleshooting notes
 ├── frontend/
 │   ├── src/
-│   │   ├── components/         # Layout shell, audio waveform player, transcript & meeting cards
+│   │   ├── components/         # Layout shell, audio player/waveform, SelectField, modals (Modal, VoiceAssistantModal), transcript & meeting cards
 │   │   ├── hooks/              # App auth, meetings, and toast state providers
-│   │   ├── pages/              # Auth, Dashboard, Upload, Meetings List/Workspace, AI Assistant, Voice, Search, Settings
+│   │   ├── pages/              # Auth, Dashboard (with Global Search), Upload, Meetings List/Workspace, AI Assistant, Settings
 │   │   ├── routes/             # React Router configuration & protected routes
 │   │   └── services/           # Axios API client & domain service modules
 │   └── package.json
@@ -149,12 +149,12 @@ docker compose up --build
 
 - `/auth` — Registration, login, refresh token rotation, logout, password reset/change
 - `/users` — Profile management, stats, account deletion, Cloudinary avatar upload/delete
-- `/meetings` — Audio upload (`202 Accepted`), meeting CRUD, metadata updates
+- `/meetings` — Audio upload (`202 Accepted`), authorized audio streaming (`GET /meetings/{id}/audio`), meeting CRUD, metadata updates
 - `/transcripts` — Timestamped transcript retrieval and pipeline reprocessing
-- `/summaries`, `/action_items`, `/decisions` — AI extraction outputs and task/decision edits
+- `/summaries`, `/action_items`, `/decisions` — AI extraction outputs, summary regeneration, and task/decision edits
 - `/chat` — Persistent RAG chat sessions (`meeting` or `all` scope) with verified citations
-- `/voice` — Cartesia TTS voice catalog, spoken summaries, streaming audio, and voice-to-RAG Q&A
-- `/search` — Cross-meeting transcript and insight search
+- `/voice` — Cartesia TTS voice catalog, spoken summaries, streaming audio, and voice-to-RAG Q&A popup backend
+- `/search` — Cross-meeting transcript and meeting search powering Dashboard global search
 - `/jobs` — Pipeline progress polling and job retry
 - `/exports` — ReportLab PDF report generation and download
 

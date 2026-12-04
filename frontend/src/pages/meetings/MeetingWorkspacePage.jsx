@@ -7,6 +7,7 @@ import {
   Download,
   FileText,
   Gavel,
+  Loader2,
   RefreshCw,
   Search,
   Sparkles,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { AudioPlayer } from '../../components/audio/AudioPlayer'
 import { GlassCard } from '../../components/common/GlassCard'
+import { Modal } from '../../components/common/Modal'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { ActionItemCard } from '../../components/meetings/ActionItemCard'
 import { DecisionCard } from '../../components/meetings/DecisionCard'
@@ -42,6 +44,8 @@ export function MeetingWorkspacePage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [regenConfirmOpen, setRegenConfirmOpen] = useState(false)
+  const [regeneratingSummary, setRegeneratingSummary] = useState(false)
 
   const initialTab = searchParams.get('tab') || 'overview'
   const [activeTab, setActiveTab] = useState(
@@ -329,15 +333,7 @@ export function MeetingWorkspacePage() {
 
         <button
           type="button"
-          onClick={async () => {
-            try {
-              await meetingsService.generateSummary(meeting.id)
-              addToast({ title: 'Summary regenerated', tone: 'success' })
-              await loadWorkspace()
-            } catch (err) {
-              addToast({ title: 'Summary generation failed', description: err.message, tone: 'error' })
-            }
-          }}
+          onClick={() => setRegenConfirmOpen(true)}
           className="tn-btn-secondary text-xs py-1.5"
         >
           <Sparkles className="h-3.5 w-3.5 text-[var(--color-purple)]" />
@@ -490,6 +486,62 @@ export function MeetingWorkspacePage() {
           ))
         )}
       </div>
+
+      <Modal
+        open={regenConfirmOpen}
+        onClose={() => {
+          if (!regeneratingSummary) setRegenConfirmOpen(false)
+        }}
+        title="Regenerate Executive Summary?"
+        subtitle={`This will overwrite the existing summary for "${meeting.title}".`}
+        footer={
+          <>
+            <button
+              type="button"
+              autoFocus
+              disabled={regeneratingSummary}
+              onClick={() => setRegenConfirmOpen(false)}
+              className="tn-btn-secondary text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={regeneratingSummary}
+              onClick={async () => {
+                setRegeneratingSummary(true)
+                try {
+                  await meetingsService.generateSummary(meeting.id)
+                  setRegenConfirmOpen(false)
+                  addToast({ title: 'Summary regenerated', tone: 'success' })
+                  await loadWorkspace()
+                } catch (err) {
+                  addToast({
+                    title: 'Summary generation failed',
+                    description: err.message,
+                    tone: 'error',
+                  })
+                } finally {
+                  setRegeneratingSummary(false)
+                }
+              }}
+              className="tn-btn-primary text-xs"
+            >
+              {regeneratingSummary ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>{regeneratingSummary ? 'Regenerating...' : 'Regenerate Summary'}</span>
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          TalkNotes AI will re-analyze the transcript segments for this recording to create a fresh
+          5-point executive summary and executive overview.
+        </p>
+      </Modal>
     </div>
   )
 }

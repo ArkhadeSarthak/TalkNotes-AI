@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
+  FolderOpen,
   Keyboard,
   Mic,
   MicOff,
@@ -8,6 +9,7 @@ import {
   Square,
   Upload,
 } from 'lucide-react'
+import { SelectField } from '../common/SelectField'
 import { voiceService } from '../../services/voiceService'
 
 export function VoiceAssistantModal({
@@ -206,11 +208,14 @@ export function VoiceAssistantModal({
 
         {/* Top bar: Meeting selector + status badge */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <select
+          <SelectField
+            icon={FolderOpen}
+            size="sm"
+            wrapperClassName="max-w-[280px] min-w-0"
+            name="voice_meeting_context"
             value={activeMeetingId}
             onChange={(e) => setSelectedMeetingId(e.target.value)}
             aria-label="Selected meeting context"
-            className="tn-input w-auto max-w-[260px] text-xs py-1.5 px-3"
           >
             <option value="">All Workspace Meetings</option>
             {meetings.map((m) => (
@@ -218,7 +223,7 @@ export function VoiceAssistantModal({
                 {m.title}
               </option>
             ))}
-          </select>
+          </SelectField>
 
           <span className="inline-flex items-center rounded-full border border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] px-3 py-1 text-[11px] font-medium text-[var(--color-purple)]">
             {voiceState}

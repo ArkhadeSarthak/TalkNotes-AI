@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Check, Pencil, Trash2, X } from 'lucide-react'
+import { Check, Flag, Pencil, Trash2, X } from 'lucide-react'
+import { SelectField } from '../common/SelectField'
 import { StatusBadge } from '../common/StatusBadge'
 
 export function ActionItemCard({ item, onToggle, onUpdate, onDelete }) {
@@ -52,16 +53,19 @@ export function ActionItemCard({ item, onToggle, onUpdate, onDelete }) {
             placeholder="Due date"
             aria-label="Due date"
           />
-          <select
+          <SelectField
+            icon={Flag}
+            size="sm"
+            wrapperClassName="w-full"
+            name="action_priority"
             value={draftPriority}
             onChange={(e) => setDraftPriority(e.target.value)}
-            className="tn-input text-xs"
             aria-label="Priority"
           >
             <option value="HIGH">HIGH</option>
             <option value="MEDIUM">MEDIUM</option>
             <option value="LOW">LOW</option>
-          </select>
+          </SelectField>
         </div>
         <div className="flex justify-end gap-2">
           <button
