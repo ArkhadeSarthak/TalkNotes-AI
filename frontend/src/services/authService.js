@@ -77,6 +77,24 @@ export const authService = {
     return { user, access_token: data.access_token }
   },
 
+  async getAuthProviders() {
+    const { data } = await apiClient.get('/auth/providers')
+    return data
+  },
+
+  async loginWithGoogle({ credential, rememberMe = true }) {
+    const { data } = await apiClient.post('/auth/google', {
+      credential,
+      remember_me: rememberMe,
+    })
+    const user = normalizeUser(data.user)
+    storeSession(
+      { user, access_token: data.access_token, refresh_token: data.refresh_token },
+      rememberMe
+    )
+    return { user, access_token: data.access_token }
+  },
+
   async fetchMe() {
     const { data } = await apiClient.get('/auth/me')
     const user = normalizeUser(data)

@@ -1,13 +1,24 @@
 from pathlib import Path
+from typing import Sequence
 
-from app.ai.diarization import SpeakerTurn, get_diarization_provider
+from app.ai.diarization import (
+    PyannoteDiarizationProvider,
+    SpeakerTurn,
+    get_acoustic_diarizer,
+    get_diarization_provider,
+)
 
 SPEAKER_PALETTE = ["#9177FF", "#77C8FF", "#45D6AD", "#F5B86B", "#CBD5E1"]
 
 
-def run_optional_diarization(wav_path: Path) -> list[SpeakerTurn] | None:
-    provider = get_diarization_provider()
-    return provider.diarize(wav_path)
+def run_optional_diarization(
+    wav_path: Path, segments: Sequence[object] | None = None
+) -> list[SpeakerTurn] | None:
+    if PyannoteDiarizationProvider.is_configured():
+        turns = get_diarization_provider().diarize(wav_path)
+        if turns:
+            return turns
+    return get_acoustic_diarizer().diarize(wav_path, segments=segments)
 
 
 def match_speaker_for_interval(
@@ -23,4 +34,3 @@ def match_speaker_for_interval(
             best_overlap = overlap
             best_label = turn.speaker_label
     return best_label
-

@@ -188,3 +188,50 @@ def test_user_avatar_cloudinary_lifecycle(client, db_session, monkeypatch):
     assert user_row.avatar_public_id is None
 
 
+def test_google_sso_providers_and_token_login(client, db_session, monkeypatch):
+    from unittest.mock import patch
+    from sqlalchemy import select
+    from app.config import get_settings
+    from app.models.user import User
+
+    settings = get_settings()
+    prev_gid = settings.GOOGLE_CLIENT_ID
+    try:
+        monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "")
+        prov_off = client.get("/api/v1/auth/providers")
+        assert prov_off.status_code == 200
+        assert prov_off.json() == {"google_enabled": False, "google_client_id": ""}
+
+        unconf = client.post("/api/v1/auth/google", json={"credential": "x" * 30})
+        assert unconf.status_code == 503
+
+        monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "demo-google-client-id.apps.googleusercontent.com")
+        prov_on = client.get("/api/v1/auth/providers")
+        assert prov_on.status_code == 200
+        assert prov_on.json()["google_enabled"] is True
+
+        fake_claims = {
+            "iss": "https://accounts.google.com",
+            "email": "sso_user@talknotes.ai",
+            "email_verified": True,
+            "name": "SSO User",
+            "picture": "https://example.com/avatar.png",
+        }
+        with patch("google.oauth2.id_token.verify_oauth2_token", return_value=fake_claims):
+            resp = client.post("/api/v1/auth/google", json={"credential": "valid-google-id-token-payload"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["access_token"]
+        assert body["user"]["email"] == "sso_user@talknotes.ai"
+        assert body["user"]["avatar_url"] == "https://example.com/avatar.png"
+
+        # Second Google sign-in reuses the existing user
+        with patch("google.oauth2.id_token.verify_oauth2_token", return_value=fake_claims):
+            resp2 = client.post("/api/v1/auth/google", json={"credential": "valid-google-id-token-payload"})
+        assert resp2.status_code == 200
+        users = list(db_session.scalars(select(User).where(User.email == "sso_user@talknotes.ai")).all())
+        assert len(users) == 1
+    finally:
+        settings.GOOGLE_CLIENT_ID = prev_gid
+
+

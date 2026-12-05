@@ -45,3 +45,13 @@ class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=8)
     new_password: str = Field(min_length=8, max_length=128)
 
+
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(min_length=20)
+    remember_me: bool = True
+
+
+class AuthProvidersResponse(BaseModel):
+    google_enabled: bool
+    google_client_id: str = ""
+
