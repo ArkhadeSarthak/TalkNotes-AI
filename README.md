@@ -20,7 +20,7 @@
 | Layer | Technologies |
 | --- | --- |
 | **Frontend** | React 19, Vite 8, Tailwind CSS v4, React Router 7, Framer Motion, Axios, Recharts, WaveSurfer.js, Lucide Icons, `oxlint` |
-| **Backend API** | FastAPI, Python 3.13, SQLAlchemy 2.x, Alembic, Pydantic v2, Celery 5, Redis 8, ReportLab |
+| **Backend API** | FastAPI, Python 3.10, SQLAlchemy 2.x, Alembic, Pydantic v2, Celery 5, Redis 8, ReportLab |
 | **Database** | PostgreSQL / Neon PostgreSQL (`users`, `meetings`, `audio_files`, `processing_jobs`, `speakers`, `transcript_segments`, `summaries`, `action_items`, `decisions`, `chat_sessions`, `chat_messages`, `exports`) |
 | **STT / TTS** | Groq Whisper (`whisper-large-v3-turbo`), Cartesia TTS (`sonic-3.6`), optional `pyannote.audio` |
 | **LLM & RAG** | LangChain (`langchain`, `langchain-core`, `langchain-google-genai`), Google Gemini (`gemini-3.5-flash-lite` + fallback models), Ollama (`qwen2.5` optional), SentenceTransformers (`all-MiniLM-L6-v2`), Qdrant Cloud / ChromaDB |
@@ -85,7 +85,7 @@ talknotes-ai/
 
 ### Prerequisites
 
-- **Python 3.11+** (tested on Python 3.13)
+- **Python 3.10+** (tested on Python 3.10)
 - **Node.js 20+** and **npm**
 - **PostgreSQL 16+** (or Neon PostgreSQL)
 - **Redis 7+** (optional locally if `CELERY_TASK_ALWAYS_EAGER=true` in `backend/.env`)
