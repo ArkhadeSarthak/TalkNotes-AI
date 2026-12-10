@@ -30,7 +30,7 @@ export function AppSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMob
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: LayoutGrid, exact: true },
-    { to: '/meetings', label: 'All Meetings', icon: MessageSquareText, badge: String(meetings.length || 24) },
+    { to: '/meetings', label: 'All Meetings', icon: MessageSquareText, badge: String(meetings.length || 0) },
     { to: '/assistant', label: 'AI Assistant', icon: Sparkles, statusDot: 'Active' },
     { to: '/settings', label: 'Settings', icon: Settings },
   ]

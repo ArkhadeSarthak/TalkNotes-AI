@@ -46,6 +46,8 @@ export function MeetingWorkspacePage() {
   const [exporting, setExporting] = useState(false)
   const [regenConfirmOpen, setRegenConfirmOpen] = useState(false)
   const [regeneratingSummary, setRegeneratingSummary] = useState(false)
+  const [reprocessConfirmOpen, setReprocessConfirmOpen] = useState(false)
+  const [reprocessing, setReprocessing] = useState(false)
 
   const initialTab = searchParams.get('tab') || 'overview'
   const [activeTab, setActiveTab] = useState(
@@ -235,15 +237,7 @@ export function MeetingWorkspacePage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={async () => {
-              try {
-                await meetingsService.reprocessTranscript(meeting.id)
-                addToast({ title: 'Transcript reprocessing queued', tone: 'info' })
-                await loadWorkspace()
-              } catch (err) {
-                addToast({ title: 'Reprocess failed', description: err.message, tone: 'error' })
-              }
-            }}
+            onClick={() => setReprocessConfirmOpen(true)}
             className="tn-btn-secondary text-xs"
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -540,6 +534,58 @@ export function MeetingWorkspacePage() {
         <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
           TalkNotes AI will re-analyze the transcript segments for this recording to create a fresh
           5-point executive summary and executive overview.
+        </p>
+      </Modal>
+      <Modal
+        open={reprocessConfirmOpen}
+        onClose={() => {
+          if (!reprocessing) setReprocessConfirmOpen(false)
+        }}
+        title="Reprocess Meeting Pipeline?"
+        subtitle={`This will re-run transcription, AI synthesis, and vector indexing for "${meeting.title}".`}
+        footer={
+          <>
+            <button
+              type="button"
+              autoFocus
+              disabled={reprocessing}
+              onClick={() => setReprocessConfirmOpen(false)}
+              className="tn-btn-secondary text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={reprocessing}
+              onClick={async () => {
+                setReprocessing(true)
+                try {
+                  await meetingsService.reprocessTranscript(meeting.id)
+                  setReprocessConfirmOpen(false)
+                  addToast({ title: 'Transcript reprocessing queued', tone: 'info' })
+                  await loadWorkspace()
+                } catch (err) {
+                  addToast({ title: 'Reprocess failed', description: err.message, tone: 'error' })
+                } finally {
+                  setReprocessing(false)
+                }
+              }}
+              className="tn-btn-primary text-xs"
+            >
+              {reprocessing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              <span>{reprocessing ? 'Queueing...' : 'Confirm Reprocess'}</span>
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          TalkNotes AI will re-transcribe the audio recording, regenerate the summary, action
+          items, and decisions, and refresh Qdrant embeddings. Existing extracted results will be
+          replaced.
         </p>
       </Modal>
     </div>
