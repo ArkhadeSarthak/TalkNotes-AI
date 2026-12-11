@@ -49,6 +49,9 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
 
 def embed_query(question: str) -> list[float]:
-    vectors = get_embedding_provider().embed_texts([question])
+    provider = get_embedding_provider()
+    if hasattr(provider, "embed_query"):
+        return provider.embed_query(question)
+    vectors = provider.embed_texts([question])
     return vectors[0]
 

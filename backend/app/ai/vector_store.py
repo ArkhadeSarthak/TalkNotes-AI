@@ -12,6 +12,11 @@ from app.core.exceptions import ServiceUnavailableError
 logger = logging.getLogger(__name__)
 
 
+_ORIGINAL_HTTPX_GET = httpx.get
+_ORIGINAL_HTTPX_PUT = httpx.put
+_ORIGINAL_HTTPX_POST = httpx.post
+
+
 def _qdrant_point_id(chunk_id: str) -> str:
     """Convert an arbitrary chunk_id string into a deterministic UUID required by Qdrant."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"talknotes:{chunk_id}"))
@@ -22,7 +27,40 @@ class QdrantVectorStore:
 
     def __init__(self) -> None:
         self._lock = Lock()
+        self._client_lock = Lock()
         self._initialized_key: tuple[str, str] | None = None
+        self._client: httpx.Client | None = None
+
+    def _get_client(self) -> httpx.Client:
+        if self._client is not None:
+            return self._client
+        with self._client_lock:
+            if self._client is None:
+                self._client = httpx.Client(timeout=20.0)
+        return self._client
+
+    def _http_get(self, url: str, *, headers: dict[str, str], timeout: float) -> httpx.Response:
+        if httpx.get is not _ORIGINAL_HTTPX_GET:
+            return httpx.get(url, headers=headers, timeout=timeout)
+        return self._get_client().get(url, headers=headers, timeout=timeout)
+
+    def _http_put(
+        self, url: str, *, headers: dict[str, str], json: dict[str, Any], timeout: float
+    ) -> httpx.Response:
+        if httpx.put is not _ORIGINAL_HTTPX_PUT:
+            return httpx.put(url, headers=headers, json=json, timeout=timeout)
+        return self._get_client().put(url, headers=headers, json=json, timeout=timeout)
+
+    def _http_post(
+        self, url: str, *, headers: dict[str, str], json: dict[str, Any], timeout: float
+    ) -> httpx.Response:
+        if httpx.post is not _ORIGINAL_HTTPX_POST:
+            return httpx.post(url, headers=headers, json=json, timeout=timeout)
+        return self._get_client().post(url, headers=headers, json=json, timeout=timeout)
+
+    def warm_up(self) -> None:
+        if self.is_configured():
+            self._ensure_collection(create_if_missing=False)
 
     @staticmethod
     def is_configured() -> bool:
@@ -54,7 +92,7 @@ class QdrantVectorStore:
 
     def _ensure_payload_indexes(self, base: str, collection: str, headers: dict[str, str]) -> None:
         for field_name in ("user_id", "meeting_id"):
-            resp = httpx.put(
+            resp = self._http_put(
                 f"{base}/collections/{collection}/index?wait=true",
                 headers=headers,
                 json={"field_name": field_name, "field_schema": "keyword"},
@@ -83,7 +121,7 @@ class QdrantVectorStore:
                 return True
             headers = self._headers()
             try:
-                info_resp = httpx.get(
+                info_resp = self._http_get(
                     f"{base}/collections/{collection}",
                     headers=headers,
                     timeout=15.0,
@@ -96,7 +134,7 @@ class QdrantVectorStore:
                     return False
                 size = vector_size or get_settings().QDRANT_VECTOR_SIZE
                 try:
-                    create_resp = httpx.put(
+                    create_resp = self._http_put(
                         f"{base}/collections/{collection}",
                         headers=headers,
                         json={"vectors": {"size": int(size), "distance": "Cosine"}},
@@ -108,12 +146,16 @@ class QdrantVectorStore:
                     raise ServiceUnavailableError(
                         f"Failed to create Qdrant collection ({create_resp.status_code})."
                     )
+                self._ensure_payload_indexes(base, collection, headers)
             elif info_resp.status_code >= 400:
                 raise ServiceUnavailableError(
                     f"Qdrant collection inspection failed ({info_resp.status_code})."
                 )
+            elif create_if_missing:
+                payload_schema = (info_resp.json().get("result") or {}).get("payload_schema") or {}
+                if not {"user_id", "meeting_id"}.issubset(payload_schema.keys()):
+                    self._ensure_payload_indexes(base, collection, headers)
 
-            self._ensure_payload_indexes(base, collection, headers)
             self._initialized_key = key
             return True
 
@@ -151,7 +193,7 @@ class QdrantVectorStore:
         for start in range(0, len(points), batch_size):
             batch = points[start : start + batch_size]
             try:
-                resp = httpx.put(
+                resp = self._http_put(
                     f"{base}/collections/{collection}/points?wait=true",
                     headers=headers,
                     json={"points": batch},
@@ -172,7 +214,7 @@ class QdrantVectorStore:
             return
         headers = self._headers()
         try:
-            resp = httpx.post(
+            resp = self._http_post(
                 f"{base}/collections/{collection}/points/delete?wait=true",
                 headers=headers,
                 json={
@@ -206,7 +248,7 @@ class QdrantVectorStore:
             must_filters.append({"key": "meeting_id", "match": {"value": str(meeting_id)}})
 
         try:
-            resp = httpx.post(
+            resp = self._http_post(
                 f"{base}/collections/{collection}/points/search",
                 headers=self._headers(),
                 json={

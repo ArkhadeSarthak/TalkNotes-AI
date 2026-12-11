@@ -248,6 +248,22 @@ def test_rag_allows_llm_response_for_greetings_only(client, db_session):
     assert greet_resp.json()["citations"] == []
     assert "hello" in greet_resp.json()["answer"].lower()
 
+    for phrase, reply in [("ok", "Sounds good! Feel free to ask anytime."), ("thank you", "You're welcome! Happy to help.")]:
+        with patch("app.services.rag_service.get_llm_client") as mock_llm:
+            mock_llm.return_value.generate_structured.return_value = ChatbotAIOutput(
+                answer=reply,
+                grounded=False,
+                used_segment_ids=[],
+            )
+            ack_resp = client.post(
+                f"/api/v1/chat/meetings/{meeting.id}/ask",
+                headers=headers,
+                json={"question": phrase},
+            )
+        assert ack_resp.status_code == 200
+        assert ack_resp.json()["grounded"] is False
+        assert ack_resp.json()["answer"] == reply
+
     # Non-greeting general knowledge question ("hi, what is the capital of France?")
     # must NOT be treated as a greeting and must stay strictly grounded.
     real_hit = [
@@ -279,3 +295,62 @@ def test_rag_allows_llm_response_for_greetings_only(client, db_session):
     assert non_greet_resp.json()["grounded"] is False
     assert non_greet_resp.json()["answer"] == "This was not discussed in the recording."
     assert non_greet_resp.json()["citations"] == []
+
+
+def test_rag_includes_meeting_summary_context_for_broad_questions(client, db_session):
+    from app.models.summary import Summary
+
+    headers, _ = register_and_get_headers(client, "summaryctx@talknotes.ai", "Summary User")
+    user, meeting = _seed_meeting_segments(db_session, "summaryctx@talknotes.ai", "Q4 Launch Review")
+    db_session.add(
+        Summary(
+            meeting_id=meeting.id,
+            executive_overview="Reviewed Whisper v3 launch metrics, marketing budget, and SOC2 compliance.",
+            points=[
+                "Transcription latency dropped to 240ms on Whisper v3.",
+                "Marketing budget was finalized at ₹50,000.",
+            ],
+            model_used="gemini-2.5-flash",
+        )
+    )
+    db_session.commit()
+
+    hits = [
+        {
+            "text": "Marcus reported transcription latency down to 240ms on Whisper v3.",
+            "metadata": {
+                "user_id": str(user.id),
+                "meeting_id": str(meeting.id),
+                "segment_ids": "seg_001",
+            },
+            "score": 0.92,
+        }
+    ]
+    captured_user_prompts: list[str] = []
+
+    with patch("app.services.rag_service.embed_query", return_value=[0.1, 0.2]), patch(
+        "app.services.rag_service.query_user_vectors", return_value=hits
+    ), patch("app.services.rag_service.get_llm_client") as mock_llm:
+        def _fake_generate(system_prompt, user_prompt, schema):
+            captured_user_prompts.append(user_prompt)
+            return ChatbotAIOutput(
+                answer="The main purpose of the meeting is reviewing the Whisper v3 launch, budget, and SOC2 readiness.",
+                grounded=True,
+                used_segment_ids=["seg_001"],
+            )
+
+        mock_llm.return_value.generate_structured.side_effect = _fake_generate
+        resp = client.post(
+            f"/api/v1/chat/meetings/{meeting.id}/ask",
+            headers=headers,
+            json={"question": "tell me what is the main purpose of meeting"},
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["grounded"] is True
+    assert "main purpose" in data["answer"].lower()
+    assert len(data["citations"]) == 1
+    assert captured_user_prompts
+    assert "Meeting Summary Context:" in captured_user_prompts[0]
+    assert "Reviewed Whisper v3 launch metrics" in captured_user_prompts[0]

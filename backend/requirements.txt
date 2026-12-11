@@ -18,8 +18,9 @@ PyJWT>=2.9.0
 argon2-cffi>=23.1.0
 
 # Background Tasks & Caching
-celery>=5.4.0
-redis>=5.2.0
+celery>=5.7.0
+redis>=8.2.0
+upstash-redis>=1.10.0
 
 # PDF Exports
 reportlab>=4.2.5
