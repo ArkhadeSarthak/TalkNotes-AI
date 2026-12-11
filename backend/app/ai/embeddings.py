@@ -8,9 +8,13 @@ from app.core.exceptions import ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
+_MODEL_ALIASES: dict[str, str] = {
+    "all-minilm-l6-v2": "sentence-transformers/all-MiniLM-L6-v2",
+}
+
 
 class EmbeddingProvider:
-    """Lazy-loaded (or startup-preloaded) SentenceTransformers embedding provider."""
+    """Lazy-loaded (or startup-preloaded) FastEmbed TextEmbedding provider."""
 
     def __init__(self) -> None:
         self._model = None
@@ -20,7 +24,12 @@ class EmbeddingProvider:
 
     @staticmethod
     def package_installed() -> bool:
-        return importlib.util.find_spec("sentence_transformers") is not None
+        return importlib.util.find_spec("fastembed") is not None
+
+    @staticmethod
+    def _resolve_model_name(configured_name: str) -> str:
+        name = (configured_name or "").strip() or "BAAI/bge-small-en-v1.5"
+        return _MODEL_ALIASES.get(name.lower(), name)
 
     def _get_model(self):
         if self._model is not None:
@@ -30,22 +39,23 @@ class EmbeddingProvider:
                 return self._model
             if not self.package_installed():
                 raise ServiceUnavailableError(
-                    "sentence-transformers is not installed. Install backend/requirements.txt "
-                    "to enable local vector embeddings."
+                    "fastembed is not installed. Install backend/requirements.txt "
+                    "to enable lightweight vector embeddings."
                 )
-            from sentence_transformers import SentenceTransformer  # type: ignore
+            from fastembed import TextEmbedding  # type: ignore
 
             settings = get_settings()
-            # Try locally cached weights first to avoid slow HuggingFace Hub metadata HTTP checks.
+            model_name = self._resolve_model_name(settings.EMBEDDING_MODEL_NAME)
+            # Try locally cached ONNX weights first to avoid HuggingFace Hub network checks.
             try:
-                self._model = SentenceTransformer(settings.EMBEDDING_MODEL_NAME, local_files_only=True)
+                self._model = TextEmbedding(model_name=model_name, local_files_only=True)
             except Exception as exc:
                 logger.info(
-                    "Local SentenceTransformer cache miss for %s (%s); downloading from Hub.",
-                    settings.EMBEDDING_MODEL_NAME,
+                    "Local FastEmbed cache miss for %s (%s); downloading from Hub.",
+                    model_name,
                     exc,
                 )
-                self._model = SentenceTransformer(settings.EMBEDDING_MODEL_NAME)
+                self._model = TextEmbedding(model_name=model_name)
             return self._model
 
     def preload(self) -> None:
@@ -56,8 +66,8 @@ class EmbeddingProvider:
         if not texts:
             return []
         model = self._get_model()
-        vectors = model.encode(texts, normalize_embeddings=True)
-        return [vec.tolist() for vec in vectors]
+        vectors = model.embed(texts)
+        return [vec.tolist() if hasattr(vec, "tolist") else list(vec) for vec in vectors]
 
     def embed_query(self, text: str) -> list[float]:
         key = (text or "").strip()

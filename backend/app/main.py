@@ -66,7 +66,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
+    allow_origins=[
+        "https://talknotes-ai-team.vercel.app",
+        "http://localhost:5173"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -96,7 +99,7 @@ def _check_dependencies(db: Session) -> dict[str, str]:
         "llm_provider": settings.LLM_PROVIDER,
         "gemini": "configured" if settings.gemini_configured else "not_configured",
         "ollama": "reachable" if get_llm_client().is_available() and settings.LLM_PROVIDER.lower() == "ollama" else ("configured_fallback" if settings.LLM_PROVIDER.lower() == "gemini" else "unreachable"),
-        "sentence_transformers": "installed" if EmbeddingProvider.package_installed() else "not_installed",
+        "fastembed": "installed" if EmbeddingProvider.package_installed() else "not_installed",
         "vector_db_provider": settings.VECTOR_DB_PROVIDER,
         "qdrant": "configured" if settings.qdrant_configured else "not_configured",
         "chromadb": "installed" if ChromaVectorStore.package_installed() else "not_installed",
