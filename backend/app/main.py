@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.ai.diarization import PyannoteDiarizationProvider
+from app.ai.diarization import AcousticDiarizationProvider, PyannoteDiarizationProvider
 from app.ai.embeddings import EmbeddingProvider, get_embedding_provider
 from app.ai.llm import get_llm_client
 from app.ai.stt import GroqSTTProvider
@@ -88,6 +88,11 @@ def _check_dependencies(db: Session) -> dict[str, str]:
         "stt_provider": settings.STT_PROVIDER,
         "groq_stt": "configured" if GroqSTTProvider.is_configured() else "not_configured",
         "pyannote": "configured" if PyannoteDiarizationProvider.is_configured() else "disabled_or_missing",
+        "diarization": (
+            "pyannote"
+            if PyannoteDiarizationProvider.is_configured()
+            else ("acoustic_fallback" if AcousticDiarizationProvider.is_available() else "disabled")
+        ),
         "llm_provider": settings.LLM_PROVIDER,
         "gemini": "configured" if settings.gemini_configured else "not_configured",
         "ollama": "reachable" if get_llm_client().is_available() and settings.LLM_PROVIDER.lower() == "ollama" else ("configured_fallback" if settings.LLM_PROVIDER.lower() == "gemini" else "unreachable"),

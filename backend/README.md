@@ -19,7 +19,7 @@ Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, 
 ## 1. Local Setup (Python `.venv`)
 
 ### Prerequisites
-- Python **3.11+**
+- Python **3.10+**
 - **PostgreSQL 16+** or **Neon PostgreSQL** (`DATABASE_URL` accepts `postgresql://...` or `postgresql+psycopg://...`)
 - **Redis 7+** (for Celery broker/result backend; set `CELERY_TASK_ALWAYS_EAGER=true` for single-process testing without Redis)
 - **FFmpeg** (`ffmpeg` and `ffprobe` on `PATH`)

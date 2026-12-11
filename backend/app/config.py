@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     JWT_ALGORITHM: str = "HS256"
+    GOOGLE_CLIENT_ID: str = ""
 
     REDIS_URL: str = "redis://localhost:6379/0"
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
@@ -75,6 +76,7 @@ class Settings(BaseSettings):
     CHROMA_COLLECTION_NAME: str = "meeting_transcript_embeddings"
 
     PYANNOTE_ENABLED: bool = False
+    DIARIZATION_ENABLED: bool = True
     HUGGINGFACE_TOKEN: str = ""
 
     AUDIO_STORAGE_PATH: str = "./storage/audio"
