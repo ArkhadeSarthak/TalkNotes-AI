@@ -1,29 +1,67 @@
+import logging
+from contextlib import asynccontextmanager
+from threading import Thread
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.ai.diarization import PyannoteDiarizationProvider
-from app.ai.embeddings import EmbeddingProvider
+from app.ai.embeddings import EmbeddingProvider, get_embedding_provider
 from app.ai.llm import get_llm_client
 from app.ai.stt import GroqSTTProvider
 from app.ai.tts import CartesiaTTSProvider
-from app.ai.vector_store import ChromaVectorStore
+from app.ai.vector_store import ChromaVectorStore, QdrantVectorStore, get_vector_store
 from app.api.v1.router import api_router
 from app.config import get_settings
 from app.core.logging import setup_logging
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.schemas.common import HealthResponse
 from app.utils.audio_chunking import ffmpeg_available
 
 settings = get_settings()
 setup_logging(settings.DEBUG)
+logger = logging.getLogger(__name__)
+
+
+def _warmup_runtime_clients() -> None:
+    """Pre-warm heavy ML models, vector connection pool, and DB pool in the background."""
+    try:
+        db = SessionLocal()
+        try:
+            db.execute(text("SELECT 1"))
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.debug("Startup DB warmup skipped: %s", exc)
+
+    try:
+        get_embedding_provider().preload()
+    except Exception as exc:
+        logger.debug("Startup embedding warmup skipped: %s", exc)
+
+    try:
+        store = get_vector_store()
+        if isinstance(store, QdrantVectorStore):
+            store.warm_up()
+    except Exception as exc:
+        logger.debug("Startup vector store warmup skipped: %s", exc)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if settings.APP_ENV != "test":
+        Thread(target=_warmup_runtime_clients, name="talknotes-warmup", daemon=True).start()
+    yield
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -59,6 +97,7 @@ def _check_dependencies(db: Session) -> dict[str, str]:
         "chromadb": "installed" if ChromaVectorStore.package_installed() else "not_installed",
         "tts_provider": settings.TTS_PROVIDER,
         "cartesia_tts": "configured" if CartesiaTTSProvider.is_available() else "not_configured",
+        "upstash_redis": "configured" if settings.upstash_redis_configured else "not_configured",
         "cloudinary": "configured" if settings.cloudinary_configured else "not_configured",
     }
 

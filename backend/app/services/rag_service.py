@@ -2,6 +2,7 @@ import logging
 import re
 import time
 import uuid
+from threading import Lock
 
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
@@ -16,6 +17,7 @@ from app.ai.llm import _COOLDOWN_SECONDS, _MODEL_COOLDOWN_UNTIL, GeminiLLMClient
 from app.ai.schemas.ai_output import ChatbotAIOutput
 from app.core.exceptions import ServiceUnavailableError
 from app.models.meeting import Meeting
+from app.models.summary import Summary
 from app.models.transcript import TranscriptSegment
 from app.models.user import User
 from app.schemas.chat import ChatAskResponse, CitationOut
@@ -24,18 +26,26 @@ from app.services.vector_service import query_user_vectors
 
 logger = logging.getLogger(__name__)
 NOT_DISCUSSED_MESSAGE = "This was not discussed in the recording."
+_RAG_GEMINI_TIMEOUT_CAP_SECONDS = 25
+_STRUCTURED_MODEL_LOCK = Lock()
+_STRUCTURED_MODEL_CACHE: dict[tuple[str, str, int], object] = {}
 _GREETING_RE = re.compile(
-    r"^(?:hi+|hello+|hey+|hola|namaste|greetings|yo|"
-    r"good\s+(?:morning|afternoon|evening|day)|"
-    r"(?:hi+|hello+|hey+)\s+there|"
-    r"how\s+are\s+you(?:\s+doing)?)"
+    r"^(?:"
+    r"(?:hi+|hello+|hey+|hola|namaste|greetings|yo)(?:\s+there)?|"
+    r"good\s+(?:morning|afternoon|evening|night|day)|"
+    r"how\s+are\s+you(?:\s+doing)?|"
+    r"(?:ok(?:ay)?|k|alright|sure|got\s+it|sounds\s+good|noted|fine|cool|nice|great|awesome|perfect)"
+    r"(?:[\s,]+(?:thank(?:s|\s+you)(?:\s+(?:so\s+much|a\s+lot|very\s+much))?|bye|goodbye|see\s+you))?|"
+    r"thank(?:s|\s+you)(?:\s+(?:so\s+much|a\s+lot|very\s+much))?|"
+    r"bye+|goodbye|see\s+you(?:\s+(?:later|soon))?|take\s+care"
+    r")"
     r"(?:\s+(?:talknotes|ai|assistant))?[\s!.,?]*$",
     re.IGNORECASE,
 )
 
 
 def is_greeting_message(text: str) -> bool:
-    """Return True only when the user input is a standalone conversational greeting."""
+    """Return True only when the input is a standalone greeting, acknowledgment, or closing."""
     return bool(_GREETING_RE.match((text or "").strip()))
 
 
@@ -44,7 +54,7 @@ class QdrantUserRetriever(BaseRetriever):
 
     user_id: str
     meeting_id: str | None = None
-    top_k: int = 8
+    top_k: int = 5
 
     def _get_relevant_documents(
         self,
@@ -82,21 +92,36 @@ def _format_docs_for_context(docs: list[Document]) -> str:
     )
 
 
+def _get_structured_gemini_model(model_name: str, api_key: str, timeout_seconds: int):
+    key = (model_name, api_key, timeout_seconds)
+    cached = _STRUCTURED_MODEL_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with _STRUCTURED_MODEL_LOCK:
+        cached = _STRUCTURED_MODEL_CACHE.get(key)
+        if cached is not None:
+            return cached
+        model = ChatGoogleGenerativeAI(
+            model=model_name,
+            google_api_key=api_key,
+            timeout=timeout_seconds,
+            max_retries=0,
+        ).with_structured_output(ChatbotAIOutput)
+        _STRUCTURED_MODEL_CACHE[key] = model
+        return model
+
+
 def _invoke_langchain_gemini(prompt_value, llm_client: GeminiLLMClient) -> ChatbotAIOutput:
     if not llm_client.api_key:
         raise ServiceUnavailableError(
             "Gemini LLM is not configured. Set GEMINI_API_KEY and GEMINI_MODEL in backend/.env."
         )
 
+    rag_timeout = min(int(llm_client.timeout or _RAG_GEMINI_TIMEOUT_CAP_SECONDS), _RAG_GEMINI_TIMEOUT_CAP_SECONDS)
     last_error: Exception | None = None
     for model_name in llm_client.candidate_models():
         try:
-            chat_model = ChatGoogleGenerativeAI(
-                model=model_name,
-                google_api_key=llm_client.api_key,
-                timeout=llm_client.timeout,
-                max_retries=1,
-            ).with_structured_output(ChatbotAIOutput)
+            chat_model = _get_structured_gemini_model(model_name, llm_client.api_key, rag_timeout)
             result = chat_model.invoke(prompt_value)
             if isinstance(result, ChatbotAIOutput):
                 return result
@@ -162,23 +187,75 @@ def _build_verified_citations(
     return citations
 
 
+def _load_meeting_overview_context(
+    db: Session,
+    *,
+    user: User,
+    meeting_id: uuid.UUID | None,
+) -> str:
+    if meeting_id is None:
+        return ""
+    row = db.execute(
+        select(Meeting.title, Summary.executive_overview, Summary.points)
+        .outerjoin(Summary, Summary.meeting_id == Meeting.id)
+        .where(Meeting.id == meeting_id, Meeting.user_id == user.id)
+    ).first()
+    if not row:
+        return ""
+    title, overview, points = row
+    parts = [f"Meeting Title: {title}"]
+    if overview and str(overview).strip():
+        parts.append(f"Executive Overview: {str(overview).strip()}")
+    if isinstance(points, list):
+        bullets = "\n".join(f"- {str(p).strip()}" for p in points if str(p).strip())
+        if bullets:
+            parts.append(f"Key Summary Points:\n{bullets}")
+    return "\n".join(parts) if len(parts) > 1 else ""
+
+
+def _format_chat_history(chat_history: list[dict[str, str]] | None) -> str:
+    if not chat_history:
+        return ""
+    lines: list[str] = []
+    for turn in chat_history[-6:]:
+        role_label = "User" if turn.get("role") == "user" else "Assistant"
+        content = str(turn.get("content") or "").strip()
+        if content:
+            lines.append(f"{role_label}: {content}")
+    return "\n".join(lines)
+
+
 def answer_question_with_rag(
     db: Session,
     *,
     user: User,
     question: str,
     meeting_id: uuid.UUID | None = None,
-    top_k: int = 8,
+    top_k: int = 5,
+    chat_history: list[dict[str, str]] | None = None,
 ) -> ChatAskResponse:
     greeting_only = is_greeting_message(question)
     docs: list[Document] = []
     if not greeting_only:
+        retrieval_query = question
+        if chat_history and len(question.split()) <= 6:
+            prev_user = next(
+                (
+                    str(turn.get("content") or "").strip()
+                    for turn in reversed(chat_history)
+                    if turn.get("role") == "user" and str(turn.get("content") or "").strip()
+                ),
+                "",
+            )
+            if prev_user:
+                retrieval_query = f"{prev_user} {question}"
+
         retriever = QdrantUserRetriever(
             user_id=str(user.id),
             meeting_id=str(meeting_id) if meeting_id else None,
             top_k=top_k,
         )
-        docs = retriever.invoke(question)
+        docs = retriever.invoke(retrieval_query)
 
         if not docs:
             return ChatAskResponse(answer=NOT_DISCUSSED_MESSAGE, grounded=False, citations=[])
@@ -204,11 +281,21 @@ def answer_question_with_rag(
         return ChatAskResponse(answer=NOT_DISCUSSED_MESSAGE, grounded=False, citations=[])
 
     system_prompt = load_prompt("chatbot.txt")
-    context_text = (
-        _format_docs_for_context(docs)
-        if docs
-        else "No transcript evidence retrieved (user sent a greeting only)."
-    )
+    history_text = _format_chat_history(chat_history)
+    if docs:
+        chunks_text = _format_docs_for_context(docs)
+        overview_text = _load_meeting_overview_context(db, user=user, meeting_id=meeting_id)
+        sections: list[str] = []
+        if overview_text:
+            sections.append(f"Meeting Summary Context:\n{overview_text}")
+        if history_text:
+            sections.append(f"Recent Conversation History:\n{history_text}")
+        sections.append(f"Retrieved Transcript Chunks:\n{chunks_text}")
+        context_text = "\n\n".join(sections)
+    else:
+        context_text = (
+            f"Recent Conversation History:\n{history_text}\n\n" if history_text else ""
+        ) + "No transcript evidence retrieved (user sent a standalone greeting, acknowledgment, or polite remark)."
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", "{system_prompt}"),

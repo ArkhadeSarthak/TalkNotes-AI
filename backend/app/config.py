@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
     CELERY_TASK_ALWAYS_EAGER: bool = False
+    UPSTASH_REDIS_REST_URL: str = ""
+    UPSTASH_REDIS_REST_TOKEN: str = ""
+    CHAT_HISTORY_TTL_SECONDS: int = 86400
 
     # LLM configuration (gemini | ollama)
     LLM_PROVIDER: str = "gemini"
@@ -85,6 +88,12 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:5173"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def upstash_redis_configured(self) -> bool:
+        return bool(
+            self.UPSTASH_REDIS_REST_URL.strip() and self.UPSTASH_REDIS_REST_TOKEN.strip()
+        )
 
     @property
     def groq_configured(self) -> bool:
