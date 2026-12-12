@@ -1,6 +1,6 @@
 # TalkNotes AI — Backend API & Local AI Pipeline
 
-Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, Argon2 + JWT authentication, audio validation & frame-aware chunking, **Groq Whisper Large V3 Turbo STT**, optional Pyannote speaker diarization, **Gemini (`gemini-4-hydrogen`)** / Ollama LLM synthesis, SentenceTransformers + **Qdrant Cloud** / ChromaDB grounded RAG, **Cartesia (`sonic-3.6`) TTS** voice Q&A and spoken summaries, Celery/Redis background workers, and ReportLab PDF exports.
+Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, Argon2 + JWT & Google OAuth authentication, audio validation & frame-aware chunking, **Groq Whisper Large V3 Turbo STT**, lightweight acoustic speaker diarization, **Gemini** / Ollama LLM synthesis, **FastEmbed (`BAAI/bge-base-en-v1.5`)** embeddings + **Qdrant Cloud** grounded RAG, **Upstash Redis** temporary chat history, **Cartesia (`sonic-3.6`) TTS**, Celery background workers, and ReportLab PDF exports.
 
 ---
 
@@ -21,13 +21,14 @@ Modular FastAPI backend for **TalkNotes AI**, providing PostgreSQL persistence, 
 ### Prerequisites
 - Python **3.10+**
 - **PostgreSQL 16+** or **Neon PostgreSQL** (`DATABASE_URL` accepts `postgresql://...` or `postgresql+psycopg://...`)
-- **Redis 7+** (for Celery broker/result backend; set `CELERY_TASK_ALWAYS_EAGER=true` for single-process testing without Redis)
-- **FFmpeg** (`ffmpeg` and `ffprobe` on `PATH`)
+- **Upstash Redis** (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`) for temporary session chat history, and optionally **Redis 7+** for non-eager Celery workers (set `CELERY_TASK_ALWAYS_EAGER=true` for single-process execution without a local Redis broker)
+- **FFmpeg** (`ffmpeg` and `ffprobe` on `PATH` for non-MP3/WAV container splitting)
 - **Groq Whisper Large V3 Turbo STT** (`STT_PROVIDER=groq`, `GROQ_API_KEY`, `GROQ_STT_MODEL=whisper-large-v3-turbo`)
 - **Cartesia TTS** (`TTS_PROVIDER=cartesia`, `CARTESIA_API_KEY`, `CARTESIA_VOICE_ID`, `CARTESIA_MODEL_ID=sonic-3.6`)
-- **Qdrant Cloud** (`VECTOR_DB_PROVIDER=qdrant`, `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION_NAME`) for semantic vector storage, or local ChromaDB (`VECTOR_DB_PROVIDER=chroma`)
+- **FastEmbed Embeddings** (`EMBEDDING_MODEL_NAME=BAAI/bge-base-en-v1.5`)
+- **Qdrant Cloud** (`VECTOR_DB_PROVIDER=qdrant`, `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION_NAME`, `QDRANT_VECTOR_SIZE=768`) for semantic vector storage
 - **Cloudinary** (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) for user profile image uploads (`POST /api/v1/users/me/avatar`, `DELETE /api/v1/users/me/avatar`)
-- **Gemini LLM** (`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-4-hydrogen`) or local **Ollama** (`LLM_PROVIDER=ollama`, `http://localhost:11434`, e.g. `qwen2.5`)
+- **Gemini LLM** (`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-2.5-flash`) or local **Ollama** (`LLM_PROVIDER=ollama`, `http://localhost:11434`, e.g. `qwen2.5`)
 
 ### Install Core Backend Packages
 ```bash
@@ -39,10 +40,12 @@ python -m venv .venv
 # Linux / macOS:
 # source .venv/bin/activate
 
+# Runtime only:
 pip install -r requirements.txt
+
+# Including test & dev dependencies (pytest):
+pip install -r requirements-dev.txt
 ```
-> Large models (`sentence-transformers` / `pyannote`) are **not** downloaded automatically on FastAPI startup; they load lazily when invoked.
-> For optional Pyannote speaker diarization, set `PYANNOTE_ENABLED=true` and `HUGGINGFACE_TOKEN=...` in `.env`. If disabled or unavailable, transcription still succeeds with `"Unknown Speaker"`.
 
 ---
 
@@ -90,7 +93,6 @@ docker compose up --build
 This starts:
 - `postgres` (`:5432`) with persistent `postgres_data` volume
 - `redis` (`:6379`) with persistent `redis_data` volume
-- `chromadb` (`:8001`) with persistent `chroma_server_data` volume
 - `backend` (`:8000`) running `alembic upgrade head` + Uvicorn
 - `worker` running Celery worker with FFmpeg installed
 

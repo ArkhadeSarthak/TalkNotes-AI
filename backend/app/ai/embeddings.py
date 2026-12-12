@@ -8,10 +8,6 @@ from app.core.exceptions import ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
-_MODEL_ALIASES: dict[str, str] = {
-    "all-minilm-l6-v2": "sentence-transformers/all-MiniLM-L6-v2",
-}
-
 
 class EmbeddingProvider:
     """Lazy-loaded (or startup-preloaded) FastEmbed TextEmbedding provider."""
@@ -26,11 +22,6 @@ class EmbeddingProvider:
     def package_installed() -> bool:
         return importlib.util.find_spec("fastembed") is not None
 
-    @staticmethod
-    def _resolve_model_name(configured_name: str) -> str:
-        name = (configured_name or "").strip() or "BAAI/bge-small-en-v1.5"
-        return _MODEL_ALIASES.get(name.lower(), name)
-
     def _get_model(self):
         if self._model is not None:
             return self._model
@@ -40,13 +31,12 @@ class EmbeddingProvider:
             if not self.package_installed():
                 raise ServiceUnavailableError(
                     "fastembed is not installed. Install backend/requirements.txt "
-                    "to enable lightweight vector embeddings."
+                    "to enable local vector embeddings."
                 )
             from fastembed import TextEmbedding  # type: ignore
 
             settings = get_settings()
-            model_name = self._resolve_model_name(settings.EMBEDDING_MODEL_NAME)
-            # Try locally cached ONNX weights first to avoid HuggingFace Hub network checks.
+            model_name = (settings.EMBEDDING_MODEL_NAME or "").strip() or "BAAI/bge-base-en-v1.5"
             try:
                 self._model = TextEmbedding(model_name=model_name, local_files_only=True)
             except Exception as exc:
@@ -93,4 +83,3 @@ def get_embedding_provider() -> EmbeddingProvider:
     if _embedding_singleton is None:
         _embedding_singleton = EmbeddingProvider()
     return _embedding_singleton
-

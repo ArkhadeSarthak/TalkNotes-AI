@@ -2,7 +2,9 @@ import json
 import logging
 import re
 import time
+from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import TypeVar
 
 import httpx
@@ -18,8 +20,22 @@ T = TypeVar("T", bound=BaseModel)
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 _MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _COOLDOWN_SECONDS = 300.0
+_ORIGINAL_HTTPX_POST = httpx.post
+_GEMINI_HTTP_LOCK = Lock()
+_GEMINI_HTTP_CLIENT: httpx.Client | None = None
 
 
+def _get_gemini_http_client(timeout: float) -> httpx.Client:
+    global _GEMINI_HTTP_CLIENT
+    if _GEMINI_HTTP_CLIENT is not None:
+        return _GEMINI_HTTP_CLIENT
+    with _GEMINI_HTTP_LOCK:
+        if _GEMINI_HTTP_CLIENT is None:
+            _GEMINI_HTTP_CLIENT = httpx.Client(timeout=timeout)
+    return _GEMINI_HTTP_CLIENT
+
+
+@lru_cache(maxsize=16)
 def load_prompt(name: str) -> str:
     path = PROMPTS_DIR / name
     return path.read_text(encoding="utf-8")
@@ -137,15 +153,16 @@ class GeminiLLMClient:
                 "responseMimeType": "application/json",
             },
         }
-        resp = httpx.post(
-            url,
-            headers={
-                "x-goog-api-key": self.api_key,
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=self.timeout,
-        )
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+        if httpx.post is not _ORIGINAL_HTTPX_POST:
+            resp = httpx.post(url, headers=headers, json=payload, timeout=self.timeout)
+        else:
+            resp = _get_gemini_http_client(self.timeout).post(
+                url, headers=headers, json=payload, timeout=self.timeout
+            )
         if resp.status_code in {404, 429, 500, 502, 503, 504}:
             raise _TransientGeminiError(
                 f"Gemini model '{target_model}' is unavailable ({resp.status_code}).",
