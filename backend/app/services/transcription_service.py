@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.ai.diarization import AcousticDiarizationProvider, PyannoteDiarizationProvider
-from app.ai.stt import TranscribedSegment, get_stt_provider
+from app.ai.stt import get_stt_provider
 from app.models.meeting import Meeting
 from app.models.speaker import Speaker
 from app.models.transcript import TranscriptSegment

@@ -39,9 +39,9 @@ class Settings(BaseSettings):
     # LLM configuration (gemini | ollama)
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_FALLBACK_MODELS: str = (
-        "gemini-2.5-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3-flash-preview"
+        "gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3-flash-preview"
     )
     GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
     GEMINI_TIMEOUT_SECONDS: int = 120
@@ -66,12 +66,12 @@ class Settings(BaseSettings):
     CARTESIA_BASE_URL: str = "https://api.cartesia.ai"
     CARTESIA_API_VERSION: str = "2025-04-16"
 
-    EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
+    EMBEDDING_MODEL_NAME: str = "BAAI/bge-base-en-v1.5"
     VECTOR_DB_PROVIDER: str = "qdrant"
     QDRANT_URL: str = ""
     QDRANT_API_KEY: str = ""
     QDRANT_COLLECTION_NAME: str = "meeting_transcript_embeddings"
-    QDRANT_VECTOR_SIZE: int = 384
+    QDRANT_VECTOR_SIZE: int = 768
     CHROMA_PERSIST_DIRECTORY: str = "./chroma_data"
     CHROMA_COLLECTION_NAME: str = "meeting_transcript_embeddings"
 
@@ -112,7 +112,7 @@ class Settings(BaseSettings):
     @property
     def active_llm_model(self) -> str:
         if self.LLM_PROVIDER.strip().lower() == "gemini":
-            return self.GEMINI_MODEL.strip() or "gemini-4-hydrogen"
+            return self.GEMINI_MODEL.strip() or "gemini-2.5-flash"
         return self.OLLAMA_MODEL
 
     @property

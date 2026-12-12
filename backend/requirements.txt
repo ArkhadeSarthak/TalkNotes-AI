@@ -1,11 +1,10 @@
 # Core Web API & Validation
 fastapi>=0.115.0
-uvicorn[standard]>=0.32.0
+uvicorn>=0.32.0
 pydantic>=2.9.0
 pydantic-settings>=2.6.0
 email-validator>=2.2.0
 python-multipart>=0.0.12
-python-dotenv>=1.0.1
 httpx>=0.27.2
 
 # Database & Migrations (Neon / PostgreSQL)
@@ -16,26 +15,17 @@ psycopg[binary]>=3.2.0
 # Authentication & Security
 PyJWT>=2.9.0
 argon2-cffi>=23.1.0
+google-auth>=2.0.0
 
-# Background Tasks & Caching
+# Background Tasks & Temporary Chat History
 celery>=5.7.0
-redis>=8.2.0
 upstash-redis>=1.10.0
 
 # PDF Exports
 reportlab>=4.2.5
 
-# Embeddings, Vector DB, LangChain RAG & Optional Speaker Diarization
-sentence-transformers>=3.3.0
-chromadb>=0.5.20
-langchain>=1.0.0
+# Lightweight Embeddings, Speaker Clustering & LangChain RAG
+fastembed>=0.9.1
+numpy>=1.26.0
 langchain-core>=1.0.0
 langchain-google-genai>=4.0.0
-pyannote.audio>=3.3.0
-
-# Voice TTS (Cartesia)
-cartesia>=5.2.0
-
-# Testing
-pytest>=8.3.3,<9.0.0
-pytest-asyncio>=0.24.0,<1.4.0

@@ -30,14 +30,6 @@ services:
       timeout: 3s
       retries: 5
 
-  chromadb:
-    image: chromadb/chroma:latest
-    container_name: talknotes-chromadb
-    ports:
-      - "8001:8000"
-    volumes:
-      - chroma_server_data:/chroma/chroma
-
   backend:
     build:
       context: .
@@ -61,7 +53,6 @@ services:
     volumes:
       - audio_storage:/app/storage/audio
       - export_storage:/app/storage/exports
-      - chroma_local_data:/app/chroma_data
     depends_on:
       postgres:
         condition: service_healthy
@@ -91,7 +82,6 @@ services:
     volumes:
       - audio_storage:/app/storage/audio
       - export_storage:/app/storage/exports
-      - chroma_local_data:/app/chroma_data
     depends_on:
       postgres:
         condition: service_healthy
@@ -102,8 +92,5 @@ services:
 volumes:
   postgres_data:
   redis_data:
-  chroma_server_data:
-  chroma_local_data:
   audio_storage:
   export_storage:
-
