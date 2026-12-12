@@ -7,10 +7,10 @@
 ## Key Features
 
 - **Audio Ingestion & Preprocessing**: Validates and ingests `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, and `.webm` recordings (up to 100 MB), extracts duration/sample-rate metadata (via `ffprobe` or pure-Python WAV/MP3 header parsing), and splits recordings larger than `24 MiB` into `<= 18 MiB` chunks before transcription.
-- **Speech-to-Text (`Groq Whisper Large V3 Turbo`)**: Fast, timestamped transcription with multi-chunk timestamp offset alignment and optional Pyannote speaker diarization (`PYANNOTE_ENABLED=true`).
+- **Speech-to-Text (`Groq Whisper Large V3 Turbo` for Meetings)**: Fast, timestamped transcription of uploaded meeting audio with multi-chunk timestamp offset alignment and speaker diarization (`AcousticDiarizationProvider` + optional Pyannote).
 - **AI Synthesis (`Gemini` + `Ollama` fallback)**: Generates 5-point executive summaries, action items (owner, due date, priority, status), and decisions with verified transcript evidence IDs and automatic Gemini model fallback on quota/transient errors.
-- **LangChain Grounded RAG Assistant**: Uses **LangChain** (`BaseRetriever`, `ChatPromptTemplate`, LCEL, `ChatGoogleGenerativeAI`), `sentence-transformers` (`all-MiniLM-L6-v2`, 384-dim embeddings), and **Qdrant Cloud** (with optional ChromaDB fallback) to answer questions strictly from user-owned and optionally single-meeting-scoped transcript chunks, with viewport-locked message scrolling, isolated per-session history, friendly conversational replies for greetings only, `"This was not discussed in the recording."` fallback when evidence is absent, and an interactive **Source Inspector** that plays the exact cited audio timestamp clip.
-- **Voice AI & Spoken Summaries (`Cartesia Sonic 3.6`)**: Streamed Cartesia TTS playback for AI summaries and chat replies, plus a voice-to-RAG modal popup (`VoiceAssistantModal`) triggered directly from the microphone button in the AI Assistant composer.
+- **LangChain Grounded RAG Assistant**: Uses **LangChain** (`ChatPromptTemplate`, LCEL, `ChatGoogleGenerativeAI`), **FastEmbed (`BAAI/bge-base-en-v1.5`, 768-dim)**, **Qdrant Cloud**, and **Upstash Redis** temporary session history to answer questions strictly from user-owned and optionally meeting-scoped transcript chunks with verified audio citations.
+- **Live Voice Chat (`Moonshine STT` + `Cartesia Sonic` default / `Pocket TTS` alternative)**: Real-time browser microphone streaming over WebSocket (`/api/v1/voice/live/stt`) using local **Moonshine Voice STT**, RAG synthesis, and selectable **Cartesia Sonic** (default) or **Kyutai Pocket TTS** (local CPU alternative) playback — strictly isolated from Groq meeting transcription.
 - **Workspace Management & Exports**: Argon2 + JWT authentication, Cloudinary avatar uploads, embedded **Dashboard** global search (`Ctrl/Cmd + K` across meetings and transcripts), real uploaded audio streaming & seeking (`GET /api/v1/meetings/{id}/audio`) synced to transcript timestamps, clickable meeting cards, branded `SelectField` dropdowns, confirmation dialog before regenerating executive summaries, and ReportLab PDF exports.
 
 ---
@@ -22,8 +22,8 @@
 | **Frontend** | React 19, Vite 8, Tailwind CSS v4, React Router 7, Framer Motion, Axios, Recharts, WaveSurfer.js, Lucide Icons, `oxlint` |
 | **Backend API** | FastAPI, Python 3.10, SQLAlchemy 2.x, Alembic, Pydantic v2, Celery 5, Redis 8, ReportLab |
 | **Database** | PostgreSQL / Neon PostgreSQL (`users`, `meetings`, `audio_files`, `processing_jobs`, `speakers`, `transcript_segments`, `summaries`, `action_items`, `decisions`, `chat_sessions`, `chat_messages`, `exports`) |
-| **STT / TTS** | Groq Whisper (`whisper-large-v3-turbo`), Cartesia TTS (`sonic-3.6`), optional `pyannote.audio` |
-| **LLM & RAG** | LangChain (`langchain`, `langchain-core`, `langchain-google-genai`), Google Gemini (`gemini-3.5-flash-lite` + fallback models), Ollama (`qwen2.5` optional), SentenceTransformers (`all-MiniLM-L6-v2`), Qdrant Cloud / ChromaDB |
+| **STT / TTS** | Meeting STT: Groq Whisper (`whisper-large-v3-turbo`); Live Voice Chat STT: Moonshine Voice (`small-streaming`); Live TTS: Cartesia Sonic (`sonic-3.6`, default) + Kyutai Pocket TTS (alternative) |
+| **LLM & RAG** | LangChain (`langchain-core`, `langchain-google-genai`), Google Gemini (`gemini-2.5-flash` + fallback models), Ollama (`qwen2.5` optional), FastEmbed (`BAAI/bge-base-en-v1.5`), Qdrant Cloud, Upstash Redis |
 | **Media Storage** | Local audio/export storage + Cloudinary for user profile avatars |
 
 ---
@@ -57,7 +57,7 @@ talknotes-ai/
 │   │   ├── core/               # Auth security, exceptions, logging, ownership checks, rate limits
 │   │   ├── models/             # SQLAlchemy 2.x ORM models
 │   │   ├── schemas/            # Pydantic request/response contracts
-│   │   ├── services/           # Business logic, RAG pipeline, pipeline orchestration, PDF export
+│   │   ├── services/           # Business logic, RAG pipeline, isolated speech/ (Moonshine STT + Cartesia/Pocket TTS), PDF export
 │   │   ├── utils/              # Audio chunking, metadata probing, file validation, timestamps
 │   │   └── workers/            # Celery app and background processing tasks
 │   ├── migrations/             # Alembic database migrations
@@ -153,7 +153,7 @@ docker compose up --build
 - `/transcripts` — Timestamped transcript retrieval and pipeline reprocessing
 - `/summaries`, `/action_items`, `/decisions` — AI extraction outputs, summary regeneration, and task/decision edits
 - `/chat` — Persistent RAG chat sessions (`meeting` or `all` scope) with verified citations
-- `/voice` — Cartesia TTS voice catalog, spoken summaries, streaming audio, and voice-to-RAG Q&A popup backend
+- `/voice` — Live Voice Chat (Moonshine streaming WebSocket STT `/voice/live/stt`, provider discovery `/voice/providers`, Cartesia default & Pocket TTS synthesis/streaming) + Cartesia spoken meeting summaries
 - `/search` — Cross-meeting transcript and meeting search powering Dashboard global search
 - `/jobs` — Pipeline progress polling and job retry
 - `/exports` — ReportLab PDF report generation and download

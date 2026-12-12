@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.core.logging import setup_logging
 from app.database import SessionLocal, get_db
 from app.schemas.common import HealthResponse
+from app.services.speech.speech_manager import get_live_speech_manager
 from app.utils.audio_chunking import ffmpeg_available
 
 settings = get_settings()
@@ -47,6 +48,11 @@ def _warmup_runtime_clients() -> None:
             store.warm_up()
     except Exception as exc:
         logger.debug("Startup vector store warmup skipped: %s", exc)
+
+    try:
+        get_live_speech_manager().preload()
+    except Exception as exc:
+        logger.debug("Startup live speech warmup skipped: %s", exc)
 
 
 @asynccontextmanager
@@ -103,8 +109,11 @@ def _check_dependencies(db: Session) -> dict[str, str]:
         "vector_db_provider": settings.VECTOR_DB_PROVIDER,
         "qdrant": "configured" if settings.qdrant_configured else "not_configured",
         "chromadb": "installed" if ChromaVectorStore.package_installed() else "not_installed",
-        "tts_provider": settings.TTS_PROVIDER,
+        "tts_provider": settings.LIVE_TTS_PROVIDER,
+        "live_stt_provider": settings.LIVE_STT_PROVIDER,
+        "moonshine_stt": "installed" if settings.moonshine_configured else "not_installed",
         "cartesia_tts": "configured" if CartesiaTTSProvider.is_available() else "not_configured",
+        "pocket_tts": "installed" if settings.pocket_tts_configured else "not_installed",
         "upstash_redis": "configured" if settings.upstash_redis_configured else "not_configured",
         "cloudinary": "configured" if settings.cloudinary_configured else "not_configured",
     }
