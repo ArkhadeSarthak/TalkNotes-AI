@@ -1,6 +1,7 @@
 # Core Web API & Validation
 fastapi>=0.115.0
 uvicorn>=0.32.0
+websockets>=13.0
 pydantic>=2.9.0
 pydantic-settings>=2.6.0
 email-validator>=2.2.0
@@ -29,3 +30,7 @@ fastembed>=0.9.1
 numpy>=1.26.0
 langchain-core>=1.0.0
 langchain-google-genai>=4.0.0
+
+# Live Voice Chat Speech (Moonshine STT & Pocket TTS)
+moonshine-voice>=0.1.6
+pocket-tts>=4.0.1

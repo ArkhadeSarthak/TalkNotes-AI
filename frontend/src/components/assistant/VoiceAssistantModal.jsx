@@ -8,9 +8,65 @@ import {
   PhoneOff,
   Square,
   Upload,
+  Volume2,
 } from 'lucide-react'
 import { SelectField } from '../common/SelectField'
-import { voiceService } from '../../services/voiceService'
+import {
+  downsampleFloat32ToInt16,
+  encodePcm16ToWavBlob,
+  voiceService,
+} from '../../services/voiceService'
+
+const DEFAULT_TTS_PROVIDERS = [
+  { id: 'cartesia', name: 'Cartesia Sonic (Default)', available: true, is_default: true },
+  { id: 'pocket', name: 'Pocket TTS (Local CPU)', available: true, is_default: false },
+]
+
+function formatMicrophoneError(err) {
+  const name = err?.name || ''
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return 'Microphone permission denied. Allow mic access in your browser/OS settings or upload a WAV/MP3 clip.'
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'No microphone detected. Check your connected mic and OS sound/privacy settings, or upload a WAV/MP3 clip.'
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Microphone is in use or blocked by another app/driver. Close other mic apps and try again.'
+  }
+  if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+    return 'Your microphone does not support the requested audio settings. Try again or upload a WAV/MP3 clip.'
+  }
+  if (name === 'SecurityError') {
+    return 'Microphone blocked by browser security policy (requires HTTPS or localhost).'
+  }
+  const detail = [name, err?.message].filter(Boolean).join(': ')
+  return detail
+    ? `Unable to access microphone (${detail}). Upload a WAV/MP3 question clip instead.`
+    : 'Unable to access microphone. Upload a WAV/MP3 question clip instead.'
+}
+
+async function requestMicrophoneStream() {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    })
+  } catch (err) {
+    // Fallback to plain { audio: true } when specific constraints fail on a driver/browser
+    if (
+      err?.name === 'OverconstrainedError' ||
+      err?.name === 'NotSupportedError' ||
+      err?.name === 'TypeError'
+    ) {
+      return await navigator.mediaDevices.getUserMedia({ audio: true })
+    }
+    throw err
+  }
+}
 
 export function VoiceAssistantModal({
   open,
@@ -20,45 +76,144 @@ export function VoiceAssistantModal({
   onVoiceTurn,
 }) {
   const dialogRef = useRef(null)
-  const mediaRecorderRef = useRef(null)
   const mediaStreamRef = useRef(null)
-  const chunksRef = useRef([])
+  const audioCtxRef = useRef(null)
+  const processorRef = useRef(null)
+  const sourceNodeRef = useRef(null)
+  const gainNodeRef = useRef(null)
+  const wsRef = useRef(null)
+  const wsReadyRef = useRef(false)
+  const pcmChunksRef = useRef([])
+  const liveTranscriptRef = useRef('')
   const audioElRef = useRef(null)
+  const activeAudioUrlRef = useRef(null)
   const fileInputRef = useRef(null)
+  const submittingRef = useRef(false)
 
   const [selectedMeetingId, setSelectedMeetingId] = useState(initialMeetingId || '')
-  const [voiceState, setVoiceState] = useState('Ready') // 'Ready' | 'Listening' | 'Thinking' | 'Speaking'
+  const [ttsProviders, setTtsProviders] = useState(DEFAULT_TTS_PROVIDERS)
+  const [ttsProvider, setTtsProvider] = useState('cartesia')
+  const [voiceState, setVoiceState] = useState('Ready') // 'Ready' | 'Listening' | 'Processing' | 'Speaking'
+  const [liveTranscript, setLiveTranscript] = useState('')
+  const [lastExchange, setLastExchange] = useState(null)
   const [micError, setMicError] = useState('')
 
-  const cleanupMedia = useCallback(() => {
-    try {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.onstop = null
-        mediaRecorderRef.current.stop()
-      }
-    } catch {
-      // Ignore recorder stop errors during teardown
+  const stopActiveAudio = useCallback(() => {
+    if (audioElRef.current) {
+      audioElRef.current.pause()
+      audioElRef.current.currentTime = 0
+      audioElRef.current.removeAttribute('src')
     }
-    mediaRecorderRef.current = null
+    if (activeAudioUrlRef.current) {
+      URL.revokeObjectURL(activeAudioUrlRef.current)
+      activeAudioUrlRef.current = null
+    }
+  }, [])
+
+  const teardownCapture = useCallback(() => {
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      processorRef.current.onaudioprocess = null
+      processorRef.current = null
+    }
+    if (sourceNodeRef.current) {
+      try {
+        sourceNodeRef.current.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      sourceNodeRef.current = null
+    }
+    if (gainNodeRef.current) {
+      try {
+        gainNodeRef.current.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      gainNodeRef.current = null
+    }
+    if (audioCtxRef.current) {
+      try {
+        audioCtxRef.current.close()
+      } catch {
+        // Ignore close errors
+      }
+      audioCtxRef.current = null
+    }
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((t) => t.stop())
       mediaStreamRef.current = null
     }
-    if (audioElRef.current) {
-      audioElRef.current.pause()
-      audioElRef.current.currentTime = 0
-    }
-    setVoiceState('Ready')
   }, [])
 
-  // Keep selected meeting synced when opening from AssistantPage
+  const closeWebSocket = useCallback(() => {
+    wsReadyRef.current = false
+    if (wsRef.current) {
+      try {
+        wsRef.current.onopen = null
+        wsRef.current.onmessage = null
+        wsRef.current.onerror = null
+        wsRef.current.onclose = null
+        if (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING) {
+          wsRef.current.close()
+        }
+      } catch {
+        // Ignore close errors
+      }
+      wsRef.current = null
+    }
+  }, [])
+
+  const cleanupMedia = useCallback(() => {
+    teardownCapture()
+    closeWebSocket()
+    stopActiveAudio()
+    pcmChunksRef.current = []
+    liveTranscriptRef.current = ''
+    setLiveTranscript('')
+    submittingRef.current = false
+    setVoiceState('Ready')
+  }, [teardownCapture, closeWebSocket, stopActiveAudio])
+
+  // Load live speech provider metadata when modal opens (never changes meeting transcription STT)
   useEffect(() => {
     if (!open) return
+    let active = true
     const syncTimer = window.setTimeout(() => {
       setSelectedMeetingId(initialMeetingId || '')
       setMicError('')
+      setLiveTranscript('')
+      setLastExchange(null)
     }, 0)
-    return () => window.clearTimeout(syncTimer)
+
+    voiceService
+      .getProviders()
+      .then((res) => {
+        if (!active || !res) return
+        if (Array.isArray(res.tts_providers) && res.tts_providers.length > 0) {
+          setTtsProviders(
+            res.tts_providers.map((p) => ({
+              id: p.id,
+              name: p.is_default ? `${p.name} (Default)` : p.name,
+              available: p.available,
+              is_default: p.is_default,
+            }))
+          )
+        }
+        if (res.default_tts_provider) {
+          setTtsProvider(res.default_tts_provider)
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+      window.clearTimeout(syncTimer)
+    }
   }, [open, initialMeetingId])
 
   // Sync native <dialog> showModal() / close() with `open` prop
@@ -75,6 +230,9 @@ export function VoiceAssistantModal({
       dialog.close()
     }
   }, [open, cleanupMedia])
+
+  // Cleanup on unmount
+  useEffect(() => () => cleanupMedia(), [cleanupMedia])
 
   // Light-dismiss fallback for browsers lacking <dialog closedby="any">
   useEffect(() => {
@@ -109,16 +267,111 @@ export function VoiceAssistantModal({
 
   const handleClose = () => {
     cleanupMedia()
+    setLastExchange(null)
     onClose?.()
   }
 
-  const processAudioBlob = async (blob) => {
-    setVoiceState('Thinking')
+  const playBlobUrl = async (blobUrl) => {
+    stopActiveAudio()
+    if (!audioElRef.current || !dialogRef.current?.open) {
+      URL.revokeObjectURL(blobUrl)
+      setVoiceState('Ready')
+      return
+    }
+    activeAudioUrlRef.current = blobUrl
+    audioElRef.current.src = blobUrl
+    setVoiceState('Speaking')
+    try {
+      await audioElRef.current.play()
+    } catch {
+      stopActiveAudio()
+      setVoiceState('Ready')
+      setMicError('Browser blocked automatic audio playback. Click Play Voice below to listen.')
+    }
+  }
+
+  const playAnswerSpeech = async (answerText) => {
+    if (!answerText) {
+      setVoiceState('Ready')
+      return
+    }
+    try {
+      const audioBlobUrl = await voiceService.streamAudioBlobUrl(answerText, {
+        ttsProvider,
+      })
+      await playBlobUrl(audioBlobUrl)
+    } catch (ttsErr) {
+      setVoiceState('Ready')
+      setMicError(ttsErr.message || 'Voice playback unavailable right now.')
+    }
+  }
+
+  const handleReplayAnswer = async () => {
+    if (voiceState === 'Speaking') {
+      stopActiveAudio()
+      setVoiceState('Ready')
+      return
+    }
+    if (!lastExchange?.answer || submittingRef.current) return
+    stopActiveAudio()
     setMicError('')
+    await playAnswerSpeech(lastExchange.answer)
+  }
+
+  const submitRecognizedText = async (transcriptText) => {
+    const cleanText = (transcriptText || '').trim()
+    if (!cleanText) {
+      setVoiceState('Ready')
+      setMicError('No speech detected. Try speaking clearly closer to the microphone.')
+      return
+    }
+
+    submittingRef.current = true
+    setVoiceState('Processing')
+    setMicError('')
+    try {
+      const ragRes = await voiceService.askText(cleanText, {
+        meetingId: activeMeetingId || null,
+      })
+
+      setLastExchange({
+        question: cleanText,
+        answer: ragRes.answer || '',
+      })
+
+      onVoiceTurn?.({
+        meetingId: activeMeetingId || null,
+        transcript: cleanText,
+        answer: ragRes.answer,
+        grounded: ragRes.grounded,
+        citations: ragRes.citations || [],
+      })
+
+      await playAnswerSpeech(ragRes.answer)
+    } catch (err) {
+      setVoiceState('Ready')
+      setMicError(err.message || 'Live voice query failed.')
+    } finally {
+      submittingRef.current = false
+    }
+  }
+
+  const processAudioBlob = async (blob) => {
+    if (submittingRef.current) return
+    submittingRef.current = true
+    setVoiceState('Processing')
+    setMicError('')
+    setLastExchange(null)
     try {
       const res = await voiceService.askWithAudio(blob, {
         meetingId: activeMeetingId || null,
         language: 'auto',
+        ttsProvider,
+      })
+
+      setLastExchange({
+        question: res.transcript || '(Voice question)',
+        answer: res.answer || '',
       })
 
       onVoiceTurn?.({
@@ -130,60 +383,193 @@ export function VoiceAssistantModal({
       })
 
       if (res.audio_url && res.tts_available) {
-        setVoiceState('Speaking')
         try {
           const audioBlobUrl = await voiceService.fetchAudioBlobUrl(res.audio_url)
-          if (audioElRef.current && dialogRef.current?.open) {
-            audioElRef.current.src = audioBlobUrl
-            await audioElRef.current.play()
-          } else {
-            setVoiceState('Ready')
-          }
+          await playBlobUrl(audioBlobUrl)
         } catch {
-          setVoiceState('Ready')
+          await playAnswerSpeech(res.answer)
         }
+      } else if (res.answer) {
+        await playAnswerSpeech(res.answer)
       } else {
         setVoiceState('Ready')
       }
     } catch (err) {
       setVoiceState('Ready')
       setMicError(err.message || 'Voice processing failed.')
+    } finally {
+      submittingRef.current = false
+    }
+  }
+
+  const openStreamingSocket = () => {
+    closeWebSocket()
+    try {
+      const wsUrl = voiceService.getLiveSttWebSocketUrl({ language: 'en', sampleRate: 16000 })
+      const ws = new WebSocket(wsUrl)
+      ws.binaryType = 'arraybuffer'
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        wsReadyRef.current = true
+        ws.send(JSON.stringify({ type: 'start', language: 'en', sample_rate: 16000 }))
+      }
+      ws.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data)
+          if (payload.type === 'partial' && payload.text) {
+            liveTranscriptRef.current = payload.text
+            setLiveTranscript(payload.text)
+          } else if (payload.type === 'error' && payload.detail) {
+            setMicError(payload.detail)
+          }
+        } catch {
+          // Ignore malformed control frame
+        }
+      }
+      ws.onerror = () => {
+        wsReadyRef.current = false
+      }
+      ws.onclose = () => {
+        wsReadyRef.current = false
+      }
+      return ws
+    } catch {
+      return null
+    }
+  }
+
+  const finalizeLiveRecording = async () => {
+    teardownCapture()
+    const bufferedPcm = pcmChunksRef.current
+    pcmChunksRef.current = []
+
+    const ws = wsRef.current
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      setVoiceState('Processing')
+      const finalText = await new Promise((resolve) => {
+        let settled = false
+        const timer = window.setTimeout(() => {
+          if (!settled) {
+            settled = true
+            resolve(liveTranscriptRef.current)
+          }
+        }, 3000)
+
+        const prevOnMessage = ws.onmessage
+        ws.onmessage = (event) => {
+          prevOnMessage?.(event)
+          try {
+            const payload = JSON.parse(event.data)
+            if (payload.type === 'final' && !settled) {
+              settled = true
+              window.clearTimeout(timer)
+              resolve(payload.text || liveTranscriptRef.current)
+            }
+          } catch {
+            // Ignore
+          }
+        }
+        try {
+          ws.send(JSON.stringify({ type: 'stop' }))
+        } catch {
+          if (!settled) {
+            settled = true
+            window.clearTimeout(timer)
+            resolve(liveTranscriptRef.current)
+          }
+        }
+      })
+      closeWebSocket()
+
+      if (finalText && finalText.trim()) {
+        setLiveTranscript(finalText.trim())
+        await submitRecognizedText(finalText.trim())
+        return
+      }
+    } else {
+      closeWebSocket()
+    }
+
+    // Fallback: encode captured 16kHz PCM buffer into WAV and submit over /voice/ask
+    if (bufferedPcm.length > 0) {
+      const wavBlob = encodePcm16ToWavBlob(bufferedPcm, 16000)
+      await processAudioBlob(wavBlob)
+    } else {
+      setVoiceState('Ready')
+      setMicError('No audio captured. Please speak after starting the microphone.')
     }
   }
 
   const handleMicToggle = async () => {
-    if (voiceState === 'Listening' && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop()
+    if (submittingRef.current || voiceState === 'Processing') return
+
+    if (voiceState === 'Listening') {
+      await finalizeLiveRecording()
       return
     }
 
+    stopActiveAudio()
     setMicError('')
+    setLiveTranscript('')
+    setLastExchange(null)
+    liveTranscriptRef.current = ''
+    pcmChunksRef.current = []
+
     if (!navigator.mediaDevices?.getUserMedia) {
-      setMicError('Microphone API unavailable in this browser. Upload a question audio file instead.')
+      setMicError(
+        window.isSecureContext === false
+          ? 'Microphone access requires HTTPS or localhost. Open via localhost/HTTPS or upload a WAV/MP3 clip.'
+          : 'Microphone API unavailable in this browser. Upload a question audio file instead.'
+      )
       return
     }
 
     try {
-      const mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mediaStream = await requestMicrophoneStream()
       mediaStreamRef.current = mediaStream
-      const recorder = new MediaRecorder(mediaStream)
-      chunksRef.current = []
 
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data)
+      const AudioCtx = window.AudioContext || window.webkitAudioContext
+      if (!AudioCtx) {
+        throw new Error('Web Audio API (AudioContext) is not supported in this browser.')
       }
-      recorder.onstop = () => {
-        mediaStream.getTracks().forEach((t) => t.stop())
-        mediaStreamRef.current = null
-        const blob = new Blob(chunksRef.current, { type: 'audio/wav' })
-        processAudioBlob(blob)
+      // Use the hardware/browser native sample rate; downsampleFloat32ToInt16 converts to 16kHz.
+      const audioCtx = new AudioCtx()
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume()
+      }
+      audioCtxRef.current = audioCtx
+
+      const source = audioCtx.createMediaStreamSource(mediaStream)
+      sourceNodeRef.current = source
+
+      const processor = audioCtx.createScriptProcessor(4096, 1, 1)
+      processorRef.current = processor
+
+      openStreamingSocket()
+
+      processor.onaudioprocess = (event) => {
+        const inputData = event.inputBuffer.getChannelData(0)
+        const int16Chunk = downsampleFloat32ToInt16(inputData, audioCtx.sampleRate, 16000)
+        if (int16Chunk.length === 0) return
+
+        pcmChunksRef.current.push(int16Chunk)
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(int16Chunk.buffer)
+        }
       }
 
-      mediaRecorderRef.current = recorder
-      recorder.start()
+      const gainNode = audioCtx.createGain()
+      gainNode.gain.value = 0
+      gainNodeRef.current = gainNode
+      source.connect(processor)
+      processor.connect(gainNode)
+      gainNode.connect(audioCtx.destination)
       setVoiceState('Listening')
-    } catch {
-      setMicError('Microphone permission denied. Upload a WAV/MP3 question clip instead.')
+    } catch (err) {
+      teardownCapture()
+      closeWebSocket()
+      setMicError(formatMicrophoneError(err))
     }
   }
 
@@ -199,31 +585,58 @@ export function VoiceAssistantModal({
       style={{ maxWidth: 'min(92vw, 680px)' }}
       onClose={() => {
         cleanupMedia()
+        setLastExchange(null)
         onClose?.()
       }}
       className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xl"
     >
       <div className="p-5 sm:p-6 flex flex-col justify-between gap-6">
-        <audio ref={audioElRef} onEnded={() => setVoiceState('Ready')} className="hidden" />
+        <audio
+          ref={audioElRef}
+          onEnded={() => {
+            stopActiveAudio()
+            setVoiceState('Ready')
+          }}
+          className="hidden"
+        />
 
-        {/* Top bar: Meeting selector + status badge */}
+        {/* Top bar: Meeting selector + TTS provider selector + status badge */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <SelectField
-            icon={FolderOpen}
-            size="sm"
-            wrapperClassName="max-w-[280px] min-w-0"
-            name="voice_meeting_context"
-            value={activeMeetingId}
-            onChange={(e) => setSelectedMeetingId(e.target.value)}
-            aria-label="Selected meeting context"
-          >
-            <option value="">All Workspace Meetings</option>
-            {meetings.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
-            ))}
-          </SelectField>
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <SelectField
+              icon={FolderOpen}
+              size="sm"
+              wrapperClassName="max-w-[230px] min-w-0"
+              name="voice_meeting_context"
+              value={activeMeetingId}
+              onChange={(e) => setSelectedMeetingId(e.target.value)}
+              aria-label="Selected meeting context"
+            >
+              <option value="">All Workspace Meetings</option>
+              {meetings.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title}
+                </option>
+              ))}
+            </SelectField>
+
+            <SelectField
+              icon={Volume2}
+              size="sm"
+              wrapperClassName="max-w-[205px] min-w-0"
+              name="live_tts_provider"
+              value={ttsProvider}
+              disabled={voiceState === 'Listening' || voiceState === 'Processing'}
+              onChange={(e) => setTtsProvider(e.target.value)}
+              aria-label="Live Voice Chat TTS provider"
+            >
+              {ttsProviders.map((provider) => (
+                <option key={provider.id} value={provider.id} disabled={!provider.available}>
+                  {provider.name}
+                </option>
+              ))}
+            </SelectField>
+          </div>
 
           <span className="inline-flex items-center rounded-full border border-[var(--color-purple-border)] bg-[var(--color-purple-muted)] px-3 py-1 text-[11px] font-medium text-[var(--color-purple)]">
             {voiceState}
@@ -239,9 +652,9 @@ export function VoiceAssistantModal({
           </div>
         )}
 
-        {/* Center glowing orb */}
-        <div className="flex flex-col items-center justify-center py-6 sm:py-8">
-          <div className="relative flex h-48 w-48 items-center justify-center">
+        {/* Center glowing orb + real-time partial/final recognized speech preview */}
+        <div className="flex flex-col items-center justify-center py-5 sm:py-7 gap-4">
+          <div className="relative flex h-44 w-44 items-center justify-center">
             <div
               className={`absolute inset-0 rounded-full border border-[var(--color-purple-border)] bg-[radial-gradient(circle,rgba(145,119,255,0.22)_0%,transparent_70%)] ${
                 voiceState !== 'Ready' ? 'tn-voice-ring' : ''
@@ -254,6 +667,48 @@ export function VoiceAssistantModal({
               </span>
             </div>
           </div>
+
+          {(liveTranscript ||
+            voiceState === 'Listening' ||
+            (voiceState === 'Processing' && !lastExchange)) && (
+            <div className="w-full max-w-md rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] px-3.5 py-2.5 text-center text-xs text-[var(--text-secondary)]">
+              {liveTranscript ||
+                (voiceState === 'Processing'
+                  ? 'Transcribing and generating response...'
+                  : 'Listening... speak your question about the meeting.')}
+            </div>
+          )}
+
+          {lastExchange && (
+            <div className="w-full max-w-lg rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card-secondary)] p-3.5 text-left space-y-2.5 shadow-sm">
+              {lastExchange.question && (
+                <div className="text-[11px] text-[var(--text-muted)] border-b border-[var(--border-subtle)] pb-2">
+                  <span className="font-medium text-[var(--text-secondary)]">You: </span>
+                  <span>{lastExchange.question}</span>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[var(--color-purple)]">
+                    TalkNotes AI Answer
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleReplayAnswer}
+                    disabled={voiceState === 'Listening' || voiceState === 'Processing'}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                    title={voiceState === 'Speaking' ? 'Stop voice playback' : 'Play answer in voice mode'}
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-[var(--color-purple)]" />
+                    {voiceState === 'Speaking' ? 'Stop Audio' : 'Play Voice'}
+                  </button>
+                </div>
+                <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-primary)] pr-1">
+                  {lastExchange.answer}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Bottom action bar matching voice orb controls */}
@@ -272,7 +727,7 @@ export function VoiceAssistantModal({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={voiceState === 'Thinking'}
+            disabled={voiceState === 'Processing' || voiceState === 'Listening'}
             className="tn-btn-secondary text-xs"
           >
             <Upload className="h-3.5 w-3.5" />
@@ -293,13 +748,13 @@ export function VoiceAssistantModal({
               type="button"
               autoFocus
               onClick={handleMicToggle}
-              disabled={voiceState === 'Thinking'}
+              disabled={voiceState === 'Processing'}
               aria-label={voiceState === 'Listening' ? 'Stop recording' : 'Start recording'}
               className={`flex h-12 w-12 items-center justify-center rounded-full text-white shadow-md transition-transform active:scale-95 ${
                 voiceState === 'Listening'
                   ? 'bg-[var(--color-error)]'
                   : 'bg-[var(--color-purple)] hover:opacity-95'
-              }`}
+              } disabled:opacity-60`}
             >
               {voiceState === 'Listening' ? (
                 <MicOff className="h-5 w-5" />

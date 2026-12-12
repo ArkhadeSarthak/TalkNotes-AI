@@ -58,13 +58,22 @@ class Settings(BaseSettings):
     GROQ_STT_MAX_BYTES: int = 24 * 1024 * 1024  # Safe cap under Groq 25 MB upload limit
     GROQ_STT_CHUNK_TARGET_BYTES: int = 18 * 1024 * 1024
 
-    # TTS configuration (Cartesia Sonic)
+    # Live Voice Chat STT (Moonshine — isolated from Groq meeting transcription)
+    LIVE_STT_PROVIDER: str = "moonshine"
+    MOONSHINE_MODEL: str = "small-streaming"
+    MOONSHINE_DEVICE: str = "cpu"
+
+    # TTS configuration (Cartesia Sonic default; Pocket TTS alternative for Live Voice Chat)
+    LIVE_TTS_PROVIDER: str = "cartesia"
     TTS_PROVIDER: str = "cartesia"
     CARTESIA_API_KEY: str = ""
     CARTESIA_VOICE_ID: str = "3945925b-9143-4b7d-9ab5-cc4878001106"
     CARTESIA_MODEL_ID: str = "sonic-3.6"
     CARTESIA_BASE_URL: str = "https://api.cartesia.ai"
     CARTESIA_API_VERSION: str = "2025-04-16"
+    POCKET_TTS_MODEL: str = "english"
+    POCKET_TTS_VOICE: str = "alba"
+    POCKET_TTS_DEVICE: str = "cpu"
 
     EMBEDDING_MODEL_NAME: str = "BAAI/bge-base-en-v1.5"
     VECTOR_DB_PROVIDER: str = "qdrant"
@@ -104,6 +113,18 @@ class Settings(BaseSettings):
     @property
     def cartesia_configured(self) -> bool:
         return bool(self.CARTESIA_API_KEY.strip() and self.CARTESIA_VOICE_ID.strip())
+
+    @property
+    def moonshine_configured(self) -> bool:
+        import importlib.util
+
+        return importlib.util.find_spec("moonshine_voice") is not None
+
+    @property
+    def pocket_tts_configured(self) -> bool:
+        import importlib.util
+
+        return importlib.util.find_spec("pocket_tts") is not None
 
     @property
     def gemini_configured(self) -> bool:
