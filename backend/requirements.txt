@@ -16,10 +16,11 @@ psycopg[binary]>=3.2.0
 # Authentication & Security
 PyJWT>=2.9.0
 argon2-cffi>=23.1.0
-google-auth>=2.0.0
+google-auth[requests]>=2.0.0
 
 # Background Tasks & Temporary Chat History
 celery>=5.7.0
+redis>=5.0.0
 upstash-redis>=1.10.0
 
 # PDF Exports
@@ -34,3 +35,4 @@ langchain-google-genai>=4.0.0
 # Live Voice Chat Speech (Moonshine STT & Pocket TTS)
 moonshine-voice>=0.1.6
 pocket-tts>=4.0.1
+torch>=2.5.0
