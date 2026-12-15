@@ -80,6 +80,9 @@ function buildStagesFromJob(job, uploadProgress) {
   })
 }
 
+const MAX_UPLOAD_MB = 50
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+
 export function UploadPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -135,8 +138,14 @@ export function UploadPage() {
   const handleFilePick = (file) => {
     if (!file) return
     const ext = file.name.split('.').pop()?.toLowerCase()
-    if (!['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(ext || '')) {
-      setUploadError('Unsupported audio format. Allowed formats: MP3, WAV, M4A, OGG, FLAC.')
+    if (!['mp3', 'wav', 'm4a', 'ogg', 'flac', 'webm'].includes(ext || '')) {
+      setUploadError('Unsupported audio format. Allowed formats: MP3, WAV, M4A, OGG, FLAC, WEBM.')
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUploadError(
+        `File size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds the ${MAX_UPLOAD_MB} MB Supabase Storage upload limit.`
+      )
       return
     }
     setUploadError('')
@@ -199,23 +208,23 @@ export function UploadPage() {
             Upload Meeting Audio
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)] max-w-2xl">
-            Upload MP3, WAV, or M4A recordings to PostgreSQL for Groq Whisper Large V3 Turbo transcription.
+            Upload MP3, WAV, M4A, OGG, FLAC, or WEBM recordings to private Supabase Cloud Storage for Groq Whisper transcription.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone="cyan">Groq Whisper Large V3 Turbo</StatusBadge>
           <StatusBadge tone="green">
-            <Shield className="h-3 w-3" /> Private Storage
+            <Shield className="h-3 w-3" /> Private Supabase Storage
           </StatusBadge>
-          <StatusBadge tone="neutral">Max File: 100 MB</StatusBadge>
+          <StatusBadge tone="neutral">Max File: 50 MB</StatusBadge>
         </div>
       </div>
 
       <input
         ref={inputRef}
         type="file"
-        accept=".mp3,.wav,.m4a,audio/*"
+        accept=".mp3,.wav,.m4a,.ogg,.flac,.webm,audio/*"
         className="sr-only"
         onChange={(e) => handleFilePick(e.target.files?.[0])}
       />

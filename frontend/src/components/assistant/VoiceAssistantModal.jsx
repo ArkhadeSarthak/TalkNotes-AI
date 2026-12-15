@@ -17,11 +17,6 @@ import {
   voiceService,
 } from '../../services/voiceService'
 
-const DEFAULT_TTS_PROVIDERS = [
-  { id: 'cartesia', name: 'Cartesia Sonic (Default)', available: true, is_default: true },
-  { id: 'pocket', name: 'Pocket TTS (Local CPU)', available: true, is_default: false },
-]
-
 function formatMicrophoneError(err) {
   const name = err?.name || ''
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -83,16 +78,17 @@ export function VoiceAssistantModal({
   const gainNodeRef = useRef(null)
   const wsRef = useRef(null)
   const wsReadyRef = useRef(false)
+  const wsErrorRef = useRef('')
+  const pendingWsChunksRef = useRef([])
   const pcmChunksRef = useRef([])
   const liveTranscriptRef = useRef('')
+  const finalHandledRef = useRef(false)
   const audioElRef = useRef(null)
   const activeAudioUrlRef = useRef(null)
   const fileInputRef = useRef(null)
   const submittingRef = useRef(false)
 
   const [selectedMeetingId, setSelectedMeetingId] = useState(initialMeetingId || '')
-  const [ttsProviders, setTtsProviders] = useState(DEFAULT_TTS_PROVIDERS)
-  const [ttsProvider, setTtsProvider] = useState('cartesia')
   const [voiceState, setVoiceState] = useState('Ready') // 'Ready' | 'Listening' | 'Processing' | 'Speaking'
   const [liveTranscript, setLiveTranscript] = useState('')
   const [lastExchange, setLastExchange] = useState(null)
@@ -152,13 +148,17 @@ export function VoiceAssistantModal({
 
   const closeWebSocket = useCallback(() => {
     wsReadyRef.current = false
+    pendingWsChunksRef.current = []
     if (wsRef.current) {
       try {
         wsRef.current.onopen = null
         wsRef.current.onmessage = null
         wsRef.current.onerror = null
         wsRef.current.onclose = null
-        if (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING) {
+        if (
+          wsRef.current.readyState === WebSocket.OPEN ||
+          wsRef.current.readyState === WebSocket.CONNECTING
+        ) {
           wsRef.current.close()
         }
       } catch {
@@ -174,15 +174,15 @@ export function VoiceAssistantModal({
     stopActiveAudio()
     pcmChunksRef.current = []
     liveTranscriptRef.current = ''
+    wsErrorRef.current = ''
+    finalHandledRef.current = false
     setLiveTranscript('')
     submittingRef.current = false
     setVoiceState('Ready')
   }, [teardownCapture, closeWebSocket, stopActiveAudio])
 
-  // Load live speech provider metadata when modal opens (never changes meeting transcription STT)
   useEffect(() => {
     if (!open) return
-    let active = true
     const syncTimer = window.setTimeout(() => {
       setSelectedMeetingId(initialMeetingId || '')
       setMicError('')
@@ -190,28 +190,7 @@ export function VoiceAssistantModal({
       setLastExchange(null)
     }, 0)
 
-    voiceService
-      .getProviders()
-      .then((res) => {
-        if (!active || !res) return
-        if (Array.isArray(res.tts_providers) && res.tts_providers.length > 0) {
-          setTtsProviders(
-            res.tts_providers.map((p) => ({
-              id: p.id,
-              name: p.is_default ? `${p.name} (Default)` : p.name,
-              available: p.available,
-              is_default: p.is_default,
-            }))
-          )
-        }
-        if (res.default_tts_provider) {
-          setTtsProvider(res.default_tts_provider)
-        }
-      })
-      .catch(() => {})
-
     return () => {
-      active = false
       window.clearTimeout(syncTimer)
     }
   }, [open, initialMeetingId])
@@ -296,9 +275,7 @@ export function VoiceAssistantModal({
       return
     }
     try {
-      const audioBlobUrl = await voiceService.streamAudioBlobUrl(answerText, {
-        ttsProvider,
-      })
+      const audioBlobUrl = await voiceService.streamAudioBlobUrl(answerText)
       await playBlobUrl(audioBlobUrl)
     } catch (ttsErr) {
       setVoiceState('Ready')
@@ -325,6 +302,7 @@ export function VoiceAssistantModal({
       setMicError('No speech detected. Try speaking clearly closer to the microphone.')
       return
     }
+    if (submittingRef.current) return
 
     submittingRef.current = true
     setVoiceState('Processing')
@@ -366,7 +344,6 @@ export function VoiceAssistantModal({
       const res = await voiceService.askWithAudio(blob, {
         meetingId: activeMeetingId || null,
         language: 'auto',
-        ttsProvider,
       })
 
       setLastExchange({
@@ -402,25 +379,58 @@ export function VoiceAssistantModal({
     }
   }
 
-  const openStreamingSocket = () => {
+  const openDeepgramSocket = () => {
     closeWebSocket()
+    wsErrorRef.current = ''
+    finalHandledRef.current = false
+    pendingWsChunksRef.current = []
     try {
-      const wsUrl = voiceService.getLiveSttWebSocketUrl({ language: 'en', sampleRate: 16000 })
+      const wsUrl = voiceService.getLiveSttWebSocketUrl({ sampleRate: 16000 })
       const ws = new WebSocket(wsUrl)
       ws.binaryType = 'arraybuffer'
       wsRef.current = ws
 
-      ws.onopen = () => {
-        wsReadyRef.current = true
-        ws.send(JSON.stringify({ type: 'start', language: 'en', sample_rate: 16000 }))
-      }
       ws.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data)
-          if (payload.type === 'partial' && payload.text) {
+          if (payload.type === 'ready') {
+            wsReadyRef.current = true
+            const queued = pendingWsChunksRef.current
+            pendingWsChunksRef.current = []
+            for (const buf of queued) {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(buf)
+              }
+            }
+          } else if (payload.type === 'start_of_turn') {
+            if (payload.text) {
+              liveTranscriptRef.current = payload.text
+              setLiveTranscript(payload.text)
+            }
+          } else if (payload.type === 'partial' && payload.text) {
             liveTranscriptRef.current = payload.text
             setLiveTranscript(payload.text)
+          } else if (payload.type === 'final') {
+            if (!finalHandledRef.current) {
+              finalHandledRef.current = true
+              const recognized = (payload.text || liveTranscriptRef.current || '').trim()
+              teardownCapture()
+              closeWebSocket()
+              pcmChunksRef.current = []
+              if (recognized) {
+                setLiveTranscript(recognized)
+                submitRecognizedText(recognized)
+              } else {
+                setVoiceState('Ready')
+                setMicError('No speech detected by Deepgram. Please speak clearly and try again.')
+              }
+            }
           } else if (payload.type === 'error' && payload.detail) {
+            wsErrorRef.current = payload.detail
+            teardownCapture()
+            closeWebSocket()
+            pcmChunksRef.current = []
+            setVoiceState('Ready')
             setMicError(payload.detail)
           }
         } catch {
@@ -429,12 +439,16 @@ export function VoiceAssistantModal({
       }
       ws.onerror = () => {
         wsReadyRef.current = false
+        if (!wsErrorRef.current) {
+          wsErrorRef.current = 'Unable to connect to Deepgram live speech WebSocket.'
+        }
       }
       ws.onclose = () => {
         wsReadyRef.current = false
       }
       return ws
     } catch {
+      wsErrorRef.current = 'Unable to open Deepgram live speech WebSocket.'
       return null
     }
   }
@@ -444,31 +458,46 @@ export function VoiceAssistantModal({
     const bufferedPcm = pcmChunksRef.current
     pcmChunksRef.current = []
 
+    if (wsErrorRef.current) {
+      closeWebSocket()
+      setVoiceState('Ready')
+      setMicError(wsErrorRef.current)
+      return
+    }
+
     const ws = wsRef.current
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    if (ws && ws.readyState === WebSocket.OPEN && !finalHandledRef.current) {
       setVoiceState('Processing')
-      const finalText = await new Promise((resolve) => {
+      const result = await new Promise((resolve) => {
         let settled = false
         const timer = window.setTimeout(() => {
           if (!settled) {
             settled = true
-            resolve(liveTranscriptRef.current)
+            resolve({ status: 'timeout', text: liveTranscriptRef.current })
           }
         }, 3000)
 
         const prevOnMessage = ws.onmessage
         ws.onmessage = (event) => {
-          prevOnMessage?.(event)
           try {
             const payload = JSON.parse(event.data)
             if (payload.type === 'final' && !settled) {
               settled = true
+              finalHandledRef.current = true
               window.clearTimeout(timer)
-              resolve(payload.text || liveTranscriptRef.current)
+              resolve({ status: 'final', text: payload.text || liveTranscriptRef.current })
+              return
+            }
+            if (payload.type === 'error' && !settled) {
+              settled = true
+              window.clearTimeout(timer)
+              resolve({ status: 'error', detail: payload.detail || 'Deepgram live STT failed.' })
+              return
             }
           } catch {
             // Ignore
           }
+          prevOnMessage?.(event)
         }
         try {
           ws.send(JSON.stringify({ type: 'stop' }))
@@ -476,22 +505,29 @@ export function VoiceAssistantModal({
           if (!settled) {
             settled = true
             window.clearTimeout(timer)
-            resolve(liveTranscriptRef.current)
+            resolve({ status: 'timeout', text: liveTranscriptRef.current })
           }
         }
       })
       closeWebSocket()
 
-      if (finalText && finalText.trim()) {
-        setLiveTranscript(finalText.trim())
-        await submitRecognizedText(finalText.trim())
+      if (result.status === 'error') {
+        setVoiceState('Ready')
+        setMicError(result.detail)
+        return
+      }
+      if (result.text && result.text.trim()) {
+        setLiveTranscript(result.text.trim())
+        await submitRecognizedText(result.text.trim())
         return
       }
     } else {
       closeWebSocket()
     }
 
-    // Fallback: encode captured 16kHz PCM buffer into WAV and submit over /voice/ask
+    if (finalHandledRef.current) return
+
+    // If audio was captured before the live socket completed, submit WAV directly to Deepgram /voice/ask
     if (bufferedPcm.length > 0) {
       const wavBlob = encodePcm16ToWavBlob(bufferedPcm, 16000)
       await processAudioBlob(wavBlob)
@@ -533,7 +569,7 @@ export function VoiceAssistantModal({
       if (!AudioCtx) {
         throw new Error('Web Audio API (AudioContext) is not supported in this browser.')
       }
-      // Use the hardware/browser native sample rate; downsampleFloat32ToInt16 converts to 16kHz.
+      // Use the hardware/browser native sample rate; downsampleFloat32ToInt16 converts to 16kHz linear16.
       const audioCtx = new AudioCtx()
       if (audioCtx.state === 'suspended') {
         await audioCtx.resume()
@@ -546,7 +582,7 @@ export function VoiceAssistantModal({
       const processor = audioCtx.createScriptProcessor(4096, 1, 1)
       processorRef.current = processor
 
-      openStreamingSocket()
+      openDeepgramSocket()
 
       processor.onaudioprocess = (event) => {
         const inputData = event.inputBuffer.getChannelData(0)
@@ -555,7 +591,11 @@ export function VoiceAssistantModal({
 
         pcmChunksRef.current.push(int16Chunk)
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(int16Chunk.buffer)
+          if (wsReadyRef.current) {
+            wsRef.current.send(int16Chunk.buffer)
+          } else if (pendingWsChunksRef.current.length < 40) {
+            pendingWsChunksRef.current.push(int16Chunk.buffer)
+          }
         }
       }
 
@@ -600,13 +640,13 @@ export function VoiceAssistantModal({
           className="hidden"
         />
 
-        {/* Top bar: Meeting selector + TTS provider selector + status badge */}
+        {/* Top bar: Meeting selector + status badge */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <SelectField
               icon={FolderOpen}
               size="sm"
-              wrapperClassName="max-w-[230px] min-w-0"
+              wrapperClassName="max-w-[250px] min-w-0"
               name="voice_meeting_context"
               value={activeMeetingId}
               onChange={(e) => setSelectedMeetingId(e.target.value)}
@@ -616,23 +656,6 @@ export function VoiceAssistantModal({
               {meetings.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.title}
-                </option>
-              ))}
-            </SelectField>
-
-            <SelectField
-              icon={Volume2}
-              size="sm"
-              wrapperClassName="max-w-[205px] min-w-0"
-              name="live_tts_provider"
-              value={ttsProvider}
-              disabled={voiceState === 'Listening' || voiceState === 'Processing'}
-              onChange={(e) => setTtsProvider(e.target.value)}
-              aria-label="Live Voice Chat TTS provider"
-            >
-              {ttsProviders.map((provider) => (
-                <option key={provider.id} value={provider.id} disabled={!provider.available}>
-                  {provider.name}
                 </option>
               ))}
             </SelectField>

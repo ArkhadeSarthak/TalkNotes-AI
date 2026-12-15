@@ -195,6 +195,13 @@ export const meetingsService = {
     return data
   },
 
+  async getMeetingAudioSignedUrl(meetingId, { download = false } = {}) {
+    const { data } = await apiClient.get(`/meetings/${meetingId}/audio/signed-url`, {
+      params: download ? { download: true } : undefined,
+    })
+    return data
+  },
+
   async fetchMeetingAudioBlobUrl(meetingId) {
     const res = await apiClient.get(`/meetings/${meetingId}/audio`, {
       responseType: 'blob',
@@ -247,6 +254,11 @@ export const meetingsService = {
     return data
   },
 
+  async listSummaryVoices() {
+    const { data } = await apiClient.get('/meetings/summary/voices')
+    return data
+  },
+
   async speakSummary(meetingId, { voiceId = null, modelId = null, speakingRate = 1.0 } = {}) {
     const { data } = await apiClient.post(`/meetings/${meetingId}/summary/speak`, {
       voice_id: voiceId,
@@ -262,17 +274,47 @@ export const meetingsService = {
     return data
   },
 
-  async downloadPdf(meetingId, filename = `talknotes-${meetingId}.pdf`) {
-    const response = await apiClient.get(`/meetings/${meetingId}/export/pdf`, {
+  async exportDocument(meetingId, exportFormat = 'pdf', filename = null) {
+    const fmt = String(exportFormat || 'pdf').toLowerCase()
+    try {
+      const { data } = await apiClient.post(`/meetings/${meetingId}/exports`, null, {
+        params: { export_format: fmt },
+      })
+      if (data?.signed_url) {
+        const a = document.createElement('a')
+        a.href = data.signed_url
+        a.download = filename || data.file_name || `talknotes-${meetingId}.${fmt}`
+        a.rel = 'noopener noreferrer'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        return data
+      }
+    } catch {
+      // Fallback to direct authenticated download endpoint
+    }
+    const response = await apiClient.get(`/meetings/${meetingId}/export/${fmt}`, {
       responseType: 'blob',
     })
-    const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
+    const mimeMap = {
+      pdf: 'application/pdf',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      txt: 'text/plain',
+    }
+    const url = URL.createObjectURL(
+      new Blob([response.data], { type: mimeMap[fmt] || 'application/octet-stream' })
+    )
     const a = document.createElement('a')
     a.href = url
-    a.download = filename
+    a.download = filename || `talknotes-${meetingId}.${fmt}`
     document.body.appendChild(a)
     a.click()
     a.remove()
     URL.revokeObjectURL(url)
+    return null
+  },
+
+  async downloadPdf(meetingId, filename = `talknotes-${meetingId}.pdf`) {
+    return await this.exportDocument(meetingId, 'pdf', filename)
   },
 }

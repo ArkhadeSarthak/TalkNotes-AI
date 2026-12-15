@@ -64,14 +64,12 @@ export const voiceService = {
     return data
   },
 
-  async listVoices(provider = null) {
-    const { data } = await apiClient.get('/voice/voices', {
-      params: provider ? { provider } : undefined,
-    })
+  async listVoices() {
+    const { data } = await apiClient.get('/voice/voices')
     return data
   },
 
-  getLiveSttWebSocketUrl({ language = 'en', sampleRate = 16000 } = {}) {
+  getLiveSttWebSocketUrl({ sampleRate = 16000 } = {}) {
     const token = getStoredToken(TOKEN_STORAGE_KEY) || ''
     let baseHttp = API_BASE_URL
     if (baseHttp.startsWith('/')) {
@@ -80,7 +78,6 @@ export const voiceService = {
     const wsBase = baseHttp.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:').replace(/\/+$/, '')
     const params = new URLSearchParams({
       token,
-      language,
       sample_rate: String(sampleRate),
     })
     return `${wsBase}/voice/live/stt?${params.toString()}`
@@ -102,16 +99,12 @@ export const voiceService = {
     return data
   },
 
-  async askWithAudio(
-    audioBlob,
-    { meetingId = null, language = 'auto', voiceId = null, ttsProvider = null } = {}
-  ) {
+  async askWithAudio(audioBlob, { meetingId = null, language = 'auto', voiceId = null } = {}) {
     const formData = new FormData()
     formData.append('file', audioBlob, 'voice-question.wav')
     if (meetingId) formData.append('meeting_id', meetingId)
     formData.append('language', language)
     if (voiceId) formData.append('voice_id', voiceId)
-    if (ttsProvider) formData.append('tts_provider', ttsProvider)
     const { data } = await apiClient.post('/voice/ask', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
@@ -126,7 +119,6 @@ export const voiceService = {
       modelId = null,
       audioEncoding = 'MP3',
       speakingRate = 1.0,
-      ttsProvider = null,
     } = {}
   ) {
     const { data } = await apiClient.post('/voice/synthesize', {
@@ -136,7 +128,6 @@ export const voiceService = {
       model_id: modelId,
       audio_encoding: audioEncoding,
       speaking_rate: speakingRate,
-      tts_provider: ttsProvider,
     })
     return data
   },
@@ -149,7 +140,6 @@ export const voiceService = {
       modelId = null,
       audioEncoding = 'MP3',
       speakingRate = 1.0,
-      ttsProvider = null,
     } = {}
   ) {
     const token = getStoredToken(TOKEN_STORAGE_KEY)
@@ -164,9 +154,8 @@ export const voiceService = {
         language,
         voice_id: voiceId,
         model_id: modelId,
-        audio_encoding: ttsProvider === 'pocket' ? 'WAV' : audioEncoding,
+        audio_encoding: audioEncoding,
         speaking_rate: speakingRate,
-        tts_provider: ttsProvider,
       }),
     })
     if (!resp.ok) {

@@ -40,10 +40,10 @@ export function MeetingWorkspacePage() {
   const { addToast } = useToast()
 
   const [meeting, setMeeting] = useState(null)
-  const [audioBlobUrl, setAudioBlobUrl] = useState(null)
+  const [audioPlaybackUrl, setAudioPlaybackUrl] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [exporting, setExporting] = useState(false)
+  const [exportingFormat, setExportingFormat] = useState('')
   const [regenConfirmOpen, setRegenConfirmOpen] = useState(false)
   const [regeneratingSummary, setRegeneratingSummary] = useState(false)
   const [reprocessConfirmOpen, setReprocessConfirmOpen] = useState(false)
@@ -85,28 +85,54 @@ export function MeetingWorkspacePage() {
     }
   }, [loadWorkspace])
 
+  const refreshAudioUrl = useCallback(async () => {
+    if (!id) return null
+    try {
+      const signed = await meetingsService.getMeetingAudioSignedUrl(id)
+      if (signed?.signed_url) {
+        setAudioPlaybackUrl(signed.signed_url)
+        return signed
+      }
+    } catch {
+      // Fallback for legacy unmigrated local audio files
+      try {
+        const blobUrl = await meetingsService.fetchMeetingAudioBlobUrl(id)
+        setAudioPlaybackUrl(blobUrl)
+        return { signed_url: blobUrl, isBlob: true }
+      } catch {
+        setAudioPlaybackUrl(null)
+      }
+    }
+    return null
+  }, [id])
+
   useEffect(() => {
     if (!id) return undefined
     let active = true
-    let createdUrl = null
-    meetingsService
-      .fetchMeetingAudioBlobUrl(id)
-      .then((url) => {
-        if (!active) {
-          URL.revokeObjectURL(url)
-          return
-        }
-        createdUrl = url
-        setAudioBlobUrl(url)
-      })
-      .catch(() => {
-        if (active) setAudioBlobUrl(null)
-      })
+    let refreshTimer = null
+    let localBlobUrl = null
+
+    const loadUrl = async () => {
+      const res = await refreshAudioUrl()
+      if (!active || !res) return
+      if (res.isBlob) {
+        localBlobUrl = res.signed_url
+        return
+      }
+      const ttlMs = Math.max(60000, ((res.expires_in || 900) - 60) * 1000)
+      refreshTimer = window.setTimeout(() => {
+        if (active) loadUrl()
+      }, ttlMs)
+    }
+
+    loadUrl()
+
     return () => {
       active = false
-      if (createdUrl) URL.revokeObjectURL(createdUrl)
+      if (refreshTimer) window.clearTimeout(refreshTimer)
+      if (localBlobUrl) URL.revokeObjectURL(localBlobUrl)
     }
-  }, [id])
+  }, [id, refreshAudioUrl])
 
   const switchTab = (tabId) => {
     setActiveTab(tabId)
@@ -123,16 +149,17 @@ export function MeetingWorkspacePage() {
     })
   }
 
-  const handleExportPdf = async () => {
+  const handleExport = async (fmt = 'pdf') => {
     if (!meeting) return
-    setExporting(true)
+    setExportingFormat(fmt)
     try {
-      await meetingsService.downloadPdf(meeting.id, `${meeting.title.slice(0, 40)}.pdf`)
-      addToast({ title: 'PDF Report downloaded', tone: 'success' })
+      const safeStem = meeting.title.slice(0, 40)
+      await meetingsService.exportDocument(meeting.id, fmt, `${safeStem}.${fmt}`)
+      addToast({ title: `${fmt.toUpperCase()} Report downloaded`, tone: 'success' })
     } catch (err) {
-      addToast({ title: 'PDF export failed', description: err.message, tone: 'error' })
+      addToast({ title: `${fmt.toUpperCase()} export failed`, description: err.message, tone: 'error' })
     } finally {
-      setExporting(false)
+      setExportingFormat('')
     }
   }
 
@@ -243,15 +270,20 @@ export function MeetingWorkspacePage() {
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Reprocess</span>
           </button>
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={handleExportPdf}
-            className="tn-btn-secondary text-xs"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>{exporting ? 'Generating PDF...' : 'Export PDF'}</span>
-          </button>
+          {['pdf', 'docx', 'txt'].map((fmt) => (
+            <button
+              key={fmt}
+              type="button"
+              disabled={Boolean(exportingFormat)}
+              onClick={() => handleExport(fmt)}
+              className="tn-btn-secondary text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>
+                {exportingFormat === fmt ? `Exporting ${fmt.toUpperCase()}...` : `Export ${fmt.toUpperCase()}`}
+              </span>
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => navigate(`/assistant?meeting=${meeting.id}`)}
@@ -273,11 +305,12 @@ export function MeetingWorkspacePage() {
 
       {/* Audio Player */}
       <AudioPlayer
-        audioUrl={audioBlobUrl}
+        audioUrl={audioPlaybackUrl}
         durationSeconds={meeting.durationSeconds || 0}
         currentSeconds={currentSeconds}
         onTimeChange={setCurrentSeconds}
         speakers={meeting.speakers}
+        onAudioError={refreshAudioUrl}
       />
 
       {/* Tabs */}

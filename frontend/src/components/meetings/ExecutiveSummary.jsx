@@ -24,8 +24,8 @@ export function ExecutiveSummary({ meeting }) {
 
   useEffect(() => {
     let active = true
-    voiceService
-      .listVoices()
+    meetingsService
+      .listSummaryVoices()
       .then((res) => {
         if (!active) return
         if (res?.voices?.length) setVoices(res.voices)

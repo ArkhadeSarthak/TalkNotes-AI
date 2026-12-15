@@ -390,7 +390,7 @@ export function AssistantPage() {
       }
     } catch (err) {
       setSpeakingMsgId(null)
-      addToast({ title: 'Cartesia TTS playback failed', description: err.message, tone: 'error' })
+      addToast({ title: 'Voice playback failed', description: err.message, tone: 'error' })
     }
   }
 

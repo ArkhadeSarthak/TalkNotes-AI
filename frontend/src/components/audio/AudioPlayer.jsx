@@ -12,6 +12,7 @@ export function AudioPlayer({
   speakers = [],
   audioUrl = null,
   activeSpeakerHint,
+  onAudioError,
 }) {
   const [internalSeconds, setInternalSeconds] = useState(0)
   const [mediaDuration, setMediaDuration] = useState(0)
@@ -21,6 +22,7 @@ export function AudioPlayer({
 
   const audioRef = useRef(null)
   const lastReportedTimeRef = useRef(0)
+  const pendingSeekRef = useRef(null)
 
   const effectiveDuration = mediaDuration > 0 ? mediaDuration : durationSeconds
   const currentSeconds = controlledSeconds ?? internalSeconds
@@ -36,8 +38,12 @@ export function AudioPlayer({
 
   const seekTo = (next) => {
     const clamped = publishSeconds(next)
-    if (audioRef.current && audioUrl && Number.isFinite(audioRef.current.duration)) {
-      audioRef.current.currentTime = clamped
+    if (audioRef.current && audioUrl) {
+      if (Number.isFinite(audioRef.current.duration) && audioRef.current.readyState >= 1) {
+        audioRef.current.currentTime = clamped
+      } else {
+        pendingSeekRef.current = clamped
+      }
     }
   }
 
@@ -57,6 +63,8 @@ export function AudioPlayer({
       lastReportedTimeRef.current = controlledSeconds
       if (audio.readyState >= 1) {
         audio.currentTime = Math.max(0, controlledSeconds)
+      } else {
+        pendingSeekRef.current = Math.max(0, controlledSeconds)
       }
     }
   }, [controlledSeconds, audioUrl])
@@ -106,15 +114,17 @@ export function AudioPlayer({
         <audio
           ref={audioRef}
           src={audioUrl}
-          preload="metadata"
+          preload="none"
           className="hidden"
           onLoadedMetadata={(e) => {
             const audio = e.currentTarget
             if (Number.isFinite(audio.duration) && audio.duration > 0) {
               setMediaDuration(audio.duration)
             }
-            if (currentSeconds > 0) {
-              audio.currentTime = currentSeconds
+            const targetSeek = pendingSeekRef.current ?? currentSeconds
+            pendingSeekRef.current = null
+            if (targetSeek > 0) {
+              audio.currentTime = targetSeek
             }
           }}
           onTimeUpdate={(e) => {
@@ -123,6 +133,10 @@ export function AudioPlayer({
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           onEnded={() => setIsPlaying(false)}
+          onError={() => {
+            setIsPlaying(false)
+            onAudioError?.()
+          }}
         />
       )}
 
